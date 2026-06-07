@@ -4,13 +4,17 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { VoiceButton } from "@/components/VoiceButton";
 
 interface ChatInputProps {
   onSend: (text: string) => void;
+  onVoicePressIn: () => void;
+  onVoicePressOut: () => void;
+  isRecording: boolean;
   disabled?: boolean;
 }
 
-export function ChatInput({ onSend, disabled }: ChatInputProps) {
+export function ChatInput({ onSend, onVoicePressIn, onVoicePressOut, isRecording, disabled }: ChatInputProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState("");
@@ -27,32 +31,40 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, borderTopColor: colors.border, paddingBottom }]}>
-      <View style={[styles.inputRow, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-        <TextInput
-          ref={inputRef}
-          style={[styles.input, { color: colors.foreground }]}
-          value={text}
-          onChangeText={setText}
-          placeholder="Message ARIA..."
-          placeholderTextColor={colors.mutedForeground}
-          multiline
-          maxLength={2000}
-          onSubmitEditing={handleSend}
-          returnKeyType="send"
-          blurOnSubmit
-          editable={!disabled}
+      <View style={styles.row}>
+        <VoiceButton
+          onPressIn={onVoicePressIn}
+          onPressOut={onVoicePressOut}
+          isRecording={isRecording}
+          disabled={disabled && !isRecording}
         />
-        <Pressable
-          onPress={handleSend}
-          disabled={!text.trim() || disabled}
-          style={({ pressed }) => [
-            styles.sendBtn,
-            { backgroundColor: text.trim() && !disabled ? colors.primary : colors.border },
-            pressed && styles.pressed,
-          ]}
-        >
-          <Feather name="send" size={18} color={text.trim() && !disabled ? colors.primaryForeground : colors.mutedForeground} />
-        </Pressable>
+        <View style={[styles.inputRow, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+          <TextInput
+            ref={inputRef}
+            style={[styles.input, { color: colors.foreground }]}
+            value={text}
+            onChangeText={setText}
+            placeholder="Message ARIA..."
+            placeholderTextColor={colors.mutedForeground}
+            multiline
+            maxLength={2000}
+            onSubmitEditing={handleSend}
+            returnKeyType="send"
+            blurOnSubmit
+            editable={!disabled}
+          />
+          <Pressable
+            onPress={handleSend}
+            disabled={!text.trim() || disabled}
+            style={({ pressed }) => [
+              styles.sendBtn,
+              { backgroundColor: text.trim() && !disabled ? colors.primary : colors.border },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Feather name="send" size={18} color={text.trim() && !disabled ? colors.primaryForeground : colors.mutedForeground} />
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -64,7 +76,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 10,
   },
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 10,
+  },
   inputRow: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "flex-end",
     borderRadius: 24,

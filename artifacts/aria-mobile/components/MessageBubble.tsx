@@ -4,9 +4,17 @@ import { useColors } from "@/hooks/useColors";
 import type { Message } from "@/context/AriaContext";
 
 const MODEL_LABEL: Record<string, string> = {
+  auto: "ARIA",
   gpt: "GPT",
   claude: "CLAUDE",
   gemini: "GEMINI",
+};
+
+const MODEL_COLOR: Record<string, string> = {
+  auto: "#22d3ee",
+  gpt: "#22d3ee",
+  claude: "#f97316",
+  gemini: "#a78bfa",
 };
 
 interface MessageBubbleProps {
@@ -16,13 +24,16 @@ interface MessageBubbleProps {
 export function MessageBubble({ message }: MessageBubbleProps) {
   const colors = useColors();
   const isUser = message.role === "user";
+  const displayModel = message.routedTo ?? message.model;
+  const labelColor = MODEL_COLOR[displayModel] ?? colors.primary;
+  const label = message.routedTo
+    ? `ARIA → ${MODEL_LABEL[message.routedTo]}`
+    : MODEL_LABEL[message.model] ?? "ARIA";
 
   return (
     <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
       {!isUser && (
-        <Text style={[styles.label, { color: colors.primary }]}>
-          {MODEL_LABEL[message.model] ?? "ARIA"}
-        </Text>
+        <Text style={[styles.label, { color: labelColor }]}>{label}</Text>
       )}
       <View
         style={[

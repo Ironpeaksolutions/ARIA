@@ -20,6 +20,13 @@ import { ConversationSidebar } from "@/components/ConversationSidebar";
 import { useAria } from "@/context/AriaContext";
 import { useColors } from "@/hooks/useColors";
 
+const MODEL_SUBTITLE: Record<string, string> = {
+  auto: "Automatically routes to the best AI for your question",
+  gpt: "Powered by GPT — great for code & general questions",
+  claude: "Powered by Claude — great for writing & analysis",
+  gemini: "Powered by Gemini — great for math & science",
+};
+
 export default function HomeScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -31,7 +38,10 @@ export default function HomeScreen() {
     conversations,
     activeConversationId,
     isStreaming,
+    isRecording,
     sendTextMessage,
+    startRecording,
+    stopRecording,
     startNewConversation,
     loadConversation,
     fetchConversations,
@@ -92,13 +102,23 @@ export default function HomeScreen() {
 
         {messages.length === 0 ? (
           <View style={styles.emptyState}>
-            <Orb state={orbState} size={160} />
+            <Orb state={orbState} size={150} />
             <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-              How can I help you?
+              {model === "auto" ? "Ask me anything" : "How can I help?"}
             </Text>
             <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-              Ask me anything — I use {model === "gpt" ? "GPT" : model === "claude" ? "Claude" : "Gemini"} to respond.
+              {MODEL_SUBTITLE[model]}
             </Text>
+            {model === "auto" && (
+              <View style={[styles.routerBadge, { borderColor: colors.border, backgroundColor: colors.muted }]}>
+                <View style={[styles.dot, { backgroundColor: "#22d3ee" }]} />
+                <Text style={[styles.routerText, { color: colors.mutedForeground }]}>GPT</Text>
+                <View style={[styles.dot, { backgroundColor: "#f97316" }]} />
+                <Text style={[styles.routerText, { color: colors.mutedForeground }]}>Claude</Text>
+                <View style={[styles.dot, { backgroundColor: "#a78bfa" }]} />
+                <Text style={[styles.routerText, { color: colors.mutedForeground }]}>Gemini</Text>
+              </View>
+            )}
           </View>
         ) : (
           <FlatList
@@ -111,9 +131,9 @@ export default function HomeScreen() {
             keyboardShouldPersistTaps="handled"
             scrollEnabled={!!messages.length}
             ListHeaderComponent={
-              isStreaming ? (
+              isStreaming && messages[0]?.role === "assistant" && !messages[0]?.content ? (
                 <View style={styles.orbMini}>
-                  <Orb state={orbState} size={32} />
+                  <Orb state={orbState} size={28} />
                 </View>
               ) : null
             }
@@ -121,7 +141,13 @@ export default function HomeScreen() {
           />
         )}
 
-        <ChatInput onSend={sendTextMessage} disabled={isStreaming} />
+        <ChatInput
+          onSend={sendTextMessage}
+          onVoicePressIn={startRecording}
+          onVoicePressOut={stopRecording}
+          isRecording={isRecording}
+          disabled={isStreaming && !isRecording}
+        />
       </KeyboardAvoidingView>
 
       {sidebarOpen && (
@@ -142,12 +168,8 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  flex: {
-    flex: 1,
-  },
+  root: { flex: 1 },
+  flex: { flex: 1 },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -172,7 +194,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 20,
+    gap: 16,
     paddingHorizontal: 32,
   },
   emptyTitle: {
@@ -186,6 +208,27 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
     fontFamily: "Inter_400Regular",
+  },
+  routerBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  routerText: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
+    fontFamily: "Inter_700Bold",
   },
   messageList: {
     padding: 16,
