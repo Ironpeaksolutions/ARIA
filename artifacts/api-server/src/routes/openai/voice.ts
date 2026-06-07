@@ -1,0 +1,64 @@
+import { Router } from "express";
+import { eq } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { conversations, messages } from "@workspace/db";
+import {
+  voiceChatStream,
+  ensureCompatibleFormat,
+} from "@workspace/integrations-openai-ai-server/audio";
+import {
+  SendOpenaiVoiceMessageParams,
+  SendOpenaiVoiceMessageBody,
+} from "@workspace/api-zod";
+
+const router = Router();
+
+router.post("/conversations/:id/voice-messages", async (req, res) => {
+  const paramParsed = SendOpenaiVoiceMessageParams.safeParse({ id: Number(req.params.id) });
+  if (!paramParsed.success) return res.status(400).json({ error: "Invalid id" });
+  const bodyParsed = SendOpenaiVoiceMessageBody.safeParse(req.body);
+  if (!bodyParsed.success) return res.status(400).json({ error: "Invalid request body" });
+
+  const convId = paramParsed.data.id;
+  const audioBase64 = bodyParsed.data.audio;
+
+  try {
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
+    if (!conv) return res.status(404).json({ error: "Conversation not found" });
+
+    const audioBuffer = Buffer.from(audioBase64, "base64");
+    const { buffer, format } = await ensureCompatibleFormat(audioBuffer);
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    const stream = await voiceChatStream(buffer, "alloy", format);
+
+    let userTranscript = "";
+    let assistantTranscript = "";
+
+    for await (const event of stream) {
+      if (event.type === "user_transcript") {
+        userTranscript = event.data as string;
+      }
+      if (event.type === "transcript") {
+        assistantTranscript += event.data;
+      }
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    }
+
+    await db.insert(messages).values([
+      { conversationId: convId, role: "user", content: userTranscript || "(voice message)" },
+      { conversationId: convId, role: "assistant", content: assistantTranscript || "(voice response)" },
+    ]);
+
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  } catch (err) {
+    res.write(`data: ${JSON.stringify({ error: "Failed to process voice message" })}\n\n`);
+    res.end();
+  }
+});
+
+export default router;

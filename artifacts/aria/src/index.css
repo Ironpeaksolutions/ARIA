@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+
+  --font-sans: 'Inter', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+}
+
+:root, .dark {
+  --background: 240 10% 4%;
+  --foreground: 0 0% 98%;
+  --border: 240 10% 15%;
+  --input: 240 10% 15%;
+  --ring: 190 90% 50%;
+  
+  --primary: 190 90% 50%;
+  --primary-foreground: 0 0% 10%;
+  
+  --muted: 240 10% 10%;
+  --muted-foreground: 240 5% 65%;
+  
+  --accent: 190 90% 50%;
+  --accent-foreground: 0 0% 98%;
+
+  --card: 240 10% 6%;
+  --card-foreground: 0 0% 98%;
+
+  --popover: 240 10% 6%;
+  --popover-foreground: 0 0% 98%;
+
+  --radius: 0.5rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
+
+/* Custom Orb Animations */
+@keyframes orb-pulse-idle {
+  0%, 100% { transform: scale(1); opacity: 0.8; }
+  50% { transform: scale(1.05); opacity: 1; }
+}
+
+@keyframes orb-pulse-listen {
+  0%, 100% { transform: scale(1.1); opacity: 0.9; }
+  50% { transform: scale(1.2); opacity: 1; }
+}
+
+@keyframes orb-spin-morph {
+  0% { transform: rotate(0deg); border-radius: 50%; }
+  25% { border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%; }
+  50% { border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; }
+  75% { border-radius: 30% 70% 50% 50% / 50% 60% 40% 60%; }
+  100% { transform: rotate(360deg); border-radius: 50%; }
+}
+
+@keyframes orb-pulse-speak {
+  0% { transform: scale(1.15); opacity: 0.8; }
+  50% { transform: scale(1.3); opacity: 1; filter: brightness(1.2); }
+  100% { transform: scale(1.15); opacity: 0.8; }
+}
+
+.orb-idle { animation: orb-pulse-idle 4s ease-in-out infinite; }
+.orb-listen { animation: orb-pulse-listen 1.5s ease-in-out infinite; }
+.orb-process { animation: orb-spin-morph 3s linear infinite; }
+.orb-speak { animation: orb-pulse-speak 0.5s ease-in-out infinite; }
