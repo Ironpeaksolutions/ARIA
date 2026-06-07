@@ -26,9 +26,10 @@ import {
   useWebSearch
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X } from "lucide-react";
+import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { MemoriesPanel } from "@/components/memories-panel";
 
 type AriaState = "idle" | "listening" | "processing" | "speaking";
 type ModelType = "openai" | "anthropic" | "gemini";
@@ -50,6 +51,7 @@ export default function Home() {
   };
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [memoriesOpen, setMemoriesOpen] = useState(false);
   const [transcripts, setTranscripts] = useState<{ role: string; content: string; id: string }[]>([]);
   
   // Real-time voice state
@@ -342,11 +344,22 @@ export default function Home() {
             ))}
           </div>
 
-          <div className="font-mono text-xs uppercase tracking-[0.2em] text-primary/70">
-            {ariaState === "idle" && "READY"}
-            {ariaState === "listening" && "LISTENING..."}
-            {ariaState === "processing" && "THINKING..."}
-            {ariaState === "speaking" && "SPEAKING"}
+          <div className="flex items-center gap-3">
+            <div className="font-mono text-xs uppercase tracking-[0.2em] text-primary/70">
+              {ariaState === "idle" && "READY"}
+              {ariaState === "listening" && "LISTENING..."}
+              {ariaState === "processing" && "THINKING..."}
+              {ariaState === "speaking" && "SPEAKING"}
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setMemoriesOpen(true)}
+              className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+              title="Memory"
+            >
+              <Brain className="w-5 h-5" />
+            </Button>
           </div>
         </header>
 
@@ -503,6 +516,7 @@ export default function Home() {
           </div>
         </div>
       </div>
+      <MemoriesPanel open={memoriesOpen} onClose={() => setMemoriesOpen(false)} />
     </div>
   );
 }

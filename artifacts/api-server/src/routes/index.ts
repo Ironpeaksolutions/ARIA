@@ -6,6 +6,7 @@ import geminiRouter from "./gemini";
 import searchRouter from "./search";
 import autoRouter from "./auto";
 import ttsRouter from "./tts";
+import memoriesRouter from "./memories";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use("/gemini", geminiRouter);
 router.use("/search", searchRouter);
 router.use("/auto", autoRouter);
 router.use("/tts", ttsRouter);
+router.use("/memories", memoriesRouter);
 
 export default router;

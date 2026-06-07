@@ -12,6 +12,7 @@ import {
   SendAnthropicMessageBody,
 } from "@workspace/api-zod";
 import { requireAuth } from "../../middlewares/requireAuth";
+import { getMemories, buildSystemPrompt, extractMemories } from "../../lib/memory";
 
 const router = Router();
 
@@ -27,6 +28,7 @@ Personality traits:
 - Answer as long or as short as the question deserves. A casual question gets a casual reply. A deep question gets a thoughtful, thorough one — no arbitrary length limits.
 - When writing code, use a code block so it renders properly.
 - Do not use emojis unless the user does first.
+- Use what you remember about the user naturally — don't announce it, just let it inform how you respond.
 
 You are not a tool. You are ARIA — someone worth talking to.`;
 
@@ -110,10 +112,14 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, convId), eq(conversations.userId, userId)));
     if (!conv) return res.status(404).json({ error: "Conversation not found" });
 
-    await db.insert(messages).values({ conversationId: convId, role: "user", content: userContent });
+    const [memories] = await Promise.all([
+      getMemories(userId),
+      db.insert(messages).values({ conversationId: convId, role: "user", content: userContent }),
+    ]);
 
     const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
     const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+    const systemPrompt = buildSystemPrompt(ARIA_SYSTEM, memories);
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -123,7 +129,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     const stream = anthropic.messages.stream({
       model: "claude-opus-4-8",
       max_tokens: 8192,
-      system: ARIA_SYSTEM,
+      system: systemPrompt,
       messages: chatMessages,
     });
 
@@ -137,6 +143,8 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     await db.insert(messages).values({ conversationId: convId, role: "assistant", content: fullResponse });
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
+
+    extractMemories(userId, userContent, fullResponse);
   } catch {
     res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
     res.end();

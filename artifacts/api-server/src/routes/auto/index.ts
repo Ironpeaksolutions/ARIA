@@ -6,6 +6,7 @@ import { openai } from "@workspace/integrations-openai-ai-server";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { ai } from "@workspace/integrations-gemini-ai";
 import { requireAuth } from "../../middlewares/requireAuth";
+import { getMemories, buildSystemPrompt, extractMemories } from "../../lib/memory";
 
 const router = Router();
 
@@ -22,6 +23,7 @@ Personality traits:
 - When asked about current events, weather, sports scores, or news — you have live web search access and will use it.
 - When writing code, use a code block so it renders properly.
 - Do not use emojis unless the user does first.
+- Use what you remember about the user naturally — don't announce it, just let it inform how you respond.
 
 You are not a tool. You are ARIA — someone worth talking to.`;
 
@@ -54,7 +56,7 @@ async function classifyQuery(content: string, history: string): Promise<RoutedMo
   }
 }
 
-async function streamSearch(userContent: string, res: import("express").Response): Promise<string> {
+async function streamSearch(userContent: string, systemPrompt: string, res: import("express").Response): Promise<string> {
   const response = await openai.chat.completions.create({
     model: "gpt-5.4",
     max_completion_tokens: 1024,
@@ -74,13 +76,13 @@ async function streamSearch(userContent: string, res: import("express").Response
   return full;
 }
 
-async function streamGpt(convId: number, res: import("express").Response): Promise<string> {
+async function streamGpt(convId: number, systemPrompt: string, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant" | "system", content: m.content }));
   const stream = await openai.chat.completions.create({
     model: "gpt-5.4",
     max_completion_tokens: 8192,
-    messages: [{ role: "system", content: ARIA_SYSTEM }, ...chatMessages],
+    messages: [{ role: "system", content: systemPrompt }, ...chatMessages],
     stream: true,
   });
   let full = "";
@@ -91,10 +93,10 @@ async function streamGpt(convId: number, res: import("express").Response): Promi
   return full;
 }
 
-async function streamClaude(convId: number, res: import("express").Response): Promise<string> {
+async function streamClaude(convId: number, systemPrompt: string, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
-  const stream = anthropic.messages.stream({ model: "claude-opus-4-8", max_tokens: 8192, system: ARIA_SYSTEM, messages: chatMessages });
+  const stream = anthropic.messages.stream({ model: "claude-opus-4-8", max_tokens: 8192, system: systemPrompt, messages: chatMessages });
   let full = "";
   for await (const event of stream) {
     if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
@@ -105,10 +107,10 @@ async function streamClaude(convId: number, res: import("express").Response): Pr
   return full;
 }
 
-async function streamGemini(convId: number, res: import("express").Response): Promise<string> {
+async function streamGemini(convId: number, systemPrompt: string, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({ role: m.role === "assistant" ? "model" : "user" as "user" | "model", parts: [{ text: m.content }] }));
-  const stream = await ai.models.generateContentStream({ model: "gemini-3.1-pro-preview", contents: chatMessages, config: { maxOutputTokens: 8192, systemInstruction: { parts: [{ text: ARIA_SYSTEM }] } } });
+  const stream = await ai.models.generateContentStream({ model: "gemini-3.1-pro-preview", contents: chatMessages, config: { maxOutputTokens: 8192, systemInstruction: { parts: [{ text: systemPrompt }] } } });
   let full = "";
   for await (const chunk of stream) {
     const text = chunk.text;
@@ -181,9 +183,14 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
 
     const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
     const historyText = history.slice(-6).map((m) => `${m.role}: ${m.content.slice(0, 200)}`).join("\n");
-    const routedTo = await classifyQuery(userContent, historyText);
+    const [routedTo, memories] = await Promise.all([
+      classifyQuery(userContent, historyText),
+      getMemories(userId),
+    ]);
 
     await db.insert(messages).values({ conversationId: convId, role: "user", content: userContent });
+
+    const systemPrompt = buildSystemPrompt(ARIA_SYSTEM, memories);
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -192,14 +199,16 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     res.write(`data: ${JSON.stringify({ routedTo: routedTo === "search" ? "gpt" : routedTo })}\n\n`);
 
     let fullResponse = "";
-    if (routedTo === "search") fullResponse = await streamSearch(userContent, res);
-    else if (routedTo === "claude") fullResponse = await streamClaude(convId, res);
-    else if (routedTo === "gemini") fullResponse = await streamGemini(convId, res);
-    else fullResponse = await streamGpt(convId, res);
+    if (routedTo === "search") fullResponse = await streamSearch(userContent, systemPrompt, res);
+    else if (routedTo === "claude") fullResponse = await streamClaude(convId, systemPrompt, res);
+    else if (routedTo === "gemini") fullResponse = await streamGemini(convId, systemPrompt, res);
+    else fullResponse = await streamGpt(convId, systemPrompt, res);
 
     await db.insert(messages).values({ conversationId: convId, role: "assistant", content: fullResponse });
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
+
+    extractMemories(userId, userContent, fullResponse);
   } catch {
     res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
     res.end();
