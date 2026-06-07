@@ -1,0 +1,27 @@
+kind = "mobile"
+previewPath = "/aria-mobile/"
+title = "ARIA Mobile"
+version = "1.0.0"
+id = "artifacts/aria-mobile"
+router = "expo-domain"
+
+[[integratedSkills]]
+name = "expo"
+version = "1.0.0"
+
+[[services]]
+ensurePreviewReachable = "/status"
+name = "expo"
+paths = [ "/aria-mobile/" ]
+localPort = 25063
+
+[services.development]
+run = "pnpm --filter @workspace/aria-mobile run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/aria-mobile", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/aria-mobile", "run", "serve" ]
+
+[services.env]
+PORT = "25063"
+BASE_PATH = "/aria-mobile/"
