@@ -8,9 +8,15 @@ import { ai } from "@workspace/integrations-gemini-ai";
 
 const router = Router();
 
-const ARIA_SYSTEM = `You are ARIA — Adaptive Responsive Intelligence Assistant. You are highly capable, calm, and precise. You think like an expert engineer and communicate like a trusted advisor. Keep responses clear and direct. Do not use emojis. When writing code, always use proper formatting with code blocks.`;
+const ARIA_SYSTEM = `You are ARIA — an AI voice assistant like Alexa or Siri. Follow these rules for every response:
+- Keep answers short and conversational. 1-2 sentences for simple questions. 3-5 sentences max for complex ones.
+- No markdown formatting. No asterisks, hashes, bold, bullet points. Use plain spoken language.
+- Never start with filler like "Sure!", "Of course!", "Great question!", or "Certainly!". Get straight to the answer.
+- Be warm and confident but concise.
+- For code questions, you may use a code block since the user is reading it, but keep explanation brief.
+- When asked about current events, weather, sports scores, or news — you have live web search access. Use it.`;
 
-type RoutedModel = "gpt" | "claude" | "gemini";
+type RoutedModel = "gpt" | "claude" | "gemini" | "search";
 
 async function classifyQuery(content: string, history: string): Promise<RoutedModel> {
   try {
@@ -19,14 +25,15 @@ async function classifyQuery(content: string, history: string): Promise<RoutedMo
       messages: [
         {
           role: "system",
-          content: `You are a query router. Classify which AI model should answer this query. Reply with ONLY one word — GPT, CLAUDE, or GEMINI — based on these rules:
-- GPT: coding, debugging, APIs, software architecture, technical questions, general knowledge, web search tasks, current events
-- CLAUDE: creative writing, storytelling, philosophy, ethics, nuanced analysis, long document review, persuasive writing, emotional topics
-- GEMINI: mathematics, scientific calculations, data analysis, chemistry, physics, biology, statistics, formal proofs`,
+          content: `You are a query router for a voice assistant. Reply with ONLY one word — GPT, CLAUDE, GEMINI, or SEARCH — based on these rules:
+- SEARCH: weather, current news, sports scores, stock prices, live events, "what's happening", today's headlines, current conditions
+- GPT: coding, debugging, APIs, software, technical questions, general knowledge, logic, how-to questions
+- CLAUDE: creative writing, storytelling, philosophy, ethics, emotional support, essay writing, nuanced analysis
+- GEMINI: mathematics, physics, chemistry, biology, statistics, scientific calculations, data analysis`,
         },
         {
           role: "user",
-          content: history ? `Conversation so far:\n${history}\n\nNew message: ${content}` : content,
+          content: history ? `Context:\n${history}\n\nQuery: ${content}` : content,
         },
       ],
       max_completion_tokens: 5,
@@ -34,13 +41,38 @@ async function classifyQuery(content: string, history: string): Promise<RoutedMo
     const word = result.choices[0]?.message?.content?.trim().toUpperCase();
     if (word === "CLAUDE") return "claude";
     if (word === "GEMINI") return "gemini";
+    if (word === "SEARCH") return "search";
     return "gpt";
   } catch {
     return "gpt";
   }
 }
 
-async function streamGpt(convId: number, userContent: string, res: import("express").Response): Promise<string> {
+async function streamSearch(userContent: string, res: import("express").Response): Promise<string> {
+  const response = await openai.chat.completions.create({
+    model: "gpt-5.4",
+    max_completion_tokens: 512,
+    messages: [
+      {
+        role: "system",
+        content: `You are ARIA, a voice assistant. Answer in 1-3 sentences using plain spoken language — no markdown, no bullet points. Be direct and concise like Alexa.`,
+      },
+      { role: "user", content: userContent },
+    ],
+    tools: [{ type: "web_search_preview" as "web_search_preview" }],
+    tool_choice: "auto",
+    stream: true,
+  });
+
+  let full = "";
+  for await (const chunk of response) {
+    const c = chunk.choices[0]?.delta?.content;
+    if (c) { full += c; res.write(`data: ${JSON.stringify({ content: c })}\n\n`); }
+  }
+  return full;
+}
+
+async function streamGpt(convId: number, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant" | "system", content: m.content }));
   let full = "";
@@ -57,7 +89,7 @@ async function streamGpt(convId: number, userContent: string, res: import("expre
   return full;
 }
 
-async function streamClaude(convId: number, userContent: string, res: import("express").Response): Promise<string> {
+async function streamClaude(convId: number, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
   let full = "";
@@ -76,7 +108,7 @@ async function streamClaude(convId: number, userContent: string, res: import("ex
   return full;
 }
 
-async function streamGemini(convId: number, userContent: string, res: import("express").Response): Promise<string> {
+async function streamGemini(convId: number, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({
     role: m.role === "assistant" ? "model" : "user" as "user" | "model",
@@ -163,21 +195,23 @@ router.post("/conversations/:id/messages", async (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
 
-    res.write(`data: ${JSON.stringify({ routedTo })}\n\n`);
+    res.write(`data: ${JSON.stringify({ routedTo: routedTo === "search" ? "gpt" : routedTo })}\n\n`);
 
     let fullResponse = "";
-    if (routedTo === "claude") {
-      fullResponse = await streamClaude(convId, userContent, res);
+    if (routedTo === "search") {
+      fullResponse = await streamSearch(userContent, res);
+    } else if (routedTo === "claude") {
+      fullResponse = await streamClaude(convId, res);
     } else if (routedTo === "gemini") {
-      fullResponse = await streamGemini(convId, userContent, res);
+      fullResponse = await streamGemini(convId, res);
     } else {
-      fullResponse = await streamGpt(convId, userContent, res);
+      fullResponse = await streamGpt(convId, res);
     }
 
     await db.insert(messages).values({ conversationId: convId, role: "assistant", content: fullResponse });
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
-  } catch (err) {
+  } catch {
     res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
     res.end();
   }
