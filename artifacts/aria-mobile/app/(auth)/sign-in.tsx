@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -7,66 +8,87 @@ import {
   Text,
   TextInput,
   View,
-  ActivityIndicator,
 } from "react-native";
 import { Link } from "expo-router";
 import { useSignIn } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
 
 export default function SignInScreen() {
-  const { signIn, fetchStatus } = useSignIn();
+  const { signIn, setActive, isLoaded } = useSignIn();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [needsVerification, setNeedsVerification] = useState(false);
   const [code, setCode] = useState("");
-
-  const isLoading = fetchStatus === "fetching";
+  const [pendingVerification, setPendingVerification] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const handleSignIn = async () => {
-    if (!email || !password) return;
+    if (!isLoaded || !email || !password) return;
     setError("");
-    const { error: signInError } = await signIn.password({ emailAddress: email, password });
-    if (signInError) {
-      setError(signInError.message || "Sign in failed");
-      return;
-    }
-    if (signIn.status === "complete") {
-      await signIn.finalize({
-        navigate: ({ decorateUrl }) => {
-          const url = decorateUrl("/(home)/");
-          if (url.startsWith("http")) window.location.href = url;
-        },
+    setLoading(true);
+    try {
+      const result = await signIn.create({
+        identifier: email,
+        password,
       });
-    } else if (signIn.status === "needs_client_trust") {
-      await signIn.mfa.sendEmailCode();
-      setNeedsVerification(true);
+      if (result.status === "complete") {
+        await setActive({ session: result.createdSessionId });
+      } else if (result.status === "needs_second_factor") {
+        await signIn.prepareSecondFactor({ strategy: "email_code" });
+        setPendingVerification(true);
+      } else {
+        setError("Sign in could not be completed. Please try again.");
+      }
+    } catch (err: any) {
+      setError(err.errors?.[0]?.message ?? err.message ?? "Sign in failed");
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleVerify = async () => {
+    if (!isLoaded || !code) return;
     setError("");
-    await signIn.mfa.verifyEmailCode({ code });
-    if (signIn.status === "complete") {
-      await signIn.finalize({
-        navigate: ({ decorateUrl }) => {
-          const url = decorateUrl("/(home)/");
-          if (url.startsWith("http")) window.location.href = url;
-        },
+    setLoading(true);
+    try {
+      const result = await signIn.attemptSecondFactor({
+        strategy: "email_code",
+        code,
       });
-    } else {
-      setError("Verification failed. Please try again.");
+      if (result.status === "complete") {
+        await setActive({ session: result.createdSessionId });
+      } else {
+        setError("Verification failed. Please try again.");
+      }
+    } catch (err: any) {
+      setError(err.errors?.[0]?.message ?? err.message ?? "Verification failed");
+    } finally {
+      setLoading(false);
     }
   };
 
-  if (needsVerification) {
+  const handleResend = async () => {
+    if (!isLoaded) return;
+    try {
+      await signIn.prepareSecondFactor({ strategy: "email_code" });
+    } catch (err: any) {
+      setError(err.errors?.[0]?.message ?? "Failed to resend code");
+    }
+  };
+
+  if (pendingVerification) {
     return (
       <View style={styles.root}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.container}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.container}
+        >
           <View style={styles.orb} />
           <Text style={styles.title}>Check your email</Text>
-          <Text style={styles.subtitle}>We sent a verification code to {email}</Text>
+          <Text style={styles.subtitle}>
+            We sent a verification code to {email}
+          </Text>
           <TextInput
             style={styles.input}
             value={code}
@@ -77,10 +99,18 @@ export default function SignInScreen() {
             autoFocus
           />
           {error ? <Text style={styles.error}>{error}</Text> : null}
-          <Pressable style={[styles.btn, isLoading && styles.btnDisabled]} onPress={handleVerify} disabled={!code || isLoading}>
-            {isLoading ? <ActivityIndicator color="#0a0f14" /> : <Text style={styles.btnText}>Verify</Text>}
+          <Pressable
+            style={[styles.btn, (!code || loading) && styles.btnDisabled]}
+            onPress={handleVerify}
+            disabled={!code || loading}
+          >
+            {loading ? (
+              <ActivityIndicator color="#0a0f14" />
+            ) : (
+              <Text style={styles.btnText}>Verify</Text>
+            )}
           </Pressable>
-          <Pressable onPress={() => signIn.mfa.sendEmailCode()}>
+          <Pressable onPress={handleResend}>
             <Text style={styles.link}>Resend code</Text>
           </Pressable>
         </KeyboardAvoidingView>
@@ -90,7 +120,10 @@ export default function SignInScreen() {
 
   return (
     <View style={styles.root}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.container}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.container}
+      >
         <View style={styles.orb} />
         <Text style={styles.title}>Welcome back</Text>
         <Text style={styles.subtitle}>Sign in to ARIA</Text>
@@ -115,19 +148,33 @@ export default function SignInScreen() {
             secureTextEntry={!showPassword}
             autoComplete="password"
           />
-          <Pressable style={styles.eyeBtn} onPress={() => setShowPassword((v) => !v)}>
-            <Feather name={showPassword ? "eye-off" : "eye"} size={18} color="#4a7a8a" />
+          <Pressable
+            style={styles.eyeBtn}
+            onPress={() => setShowPassword((v) => !v)}
+          >
+            <Feather
+              name={showPassword ? "eye-off" : "eye"}
+              size={18}
+              color="#4a7a8a"
+            />
           </Pressable>
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <Pressable
-          style={[styles.btn, (!email || !password || isLoading) && styles.btnDisabled]}
+          style={[
+            styles.btn,
+            (!email || !password || loading) && styles.btnDisabled,
+          ]}
           onPress={handleSignIn}
-          disabled={!email || !password || isLoading}
+          disabled={!email || !password || loading}
         >
-          {isLoading ? <ActivityIndicator color="#0a0f14" /> : <Text style={styles.btnText}>Sign in</Text>}
+          {loading ? (
+            <ActivityIndicator color="#0a0f14" />
+          ) : (
+            <Text style={styles.btnText}>Sign in</Text>
+          )}
         </Pressable>
 
         <View style={styles.footer}>
@@ -145,27 +192,52 @@ export default function SignInScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#050c11" },
-  container: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, gap: 12 },
+  container: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 28,
+    gap: 12,
+  },
   orb: {
-    width: 64, height: 64, borderRadius: 32,
-    backgroundColor: "#22d3ee", opacity: 0.15,
-    shadowColor: "#22d3ee", shadowRadius: 40, shadowOpacity: 1,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: "#22d3ee",
+    opacity: 0.15,
+    shadowColor: "#22d3ee",
+    shadowRadius: 40,
+    shadowOpacity: 1,
     marginBottom: 12,
   },
-  title: { fontSize: 26, fontWeight: "700", color: "#f0f9ff", letterSpacing: 0.5 },
+  title: {
+    fontSize: 26,
+    fontWeight: "700",
+    color: "#f0f9ff",
+    letterSpacing: 0.5,
+  },
   subtitle: { fontSize: 14, color: "#4a7a8a", marginBottom: 8 },
   input: {
-    width: "100%", height: 50,
-    backgroundColor: "#0d1f29", borderRadius: 12,
-    borderWidth: 1, borderColor: "#1a3a4a",
-    paddingHorizontal: 16, color: "#e2e8f0", fontSize: 15,
+    width: "100%",
+    height: 50,
+    backgroundColor: "#0d1f29",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#1a3a4a",
+    paddingHorizontal: 16,
+    color: "#e2e8f0",
+    fontSize: 15,
   },
   passwordRow: { width: "100%", position: "relative" },
   passwordInput: { paddingRight: 48 },
   eyeBtn: { position: "absolute", right: 14, top: 16 },
   btn: {
-    width: "100%", height: 50, borderRadius: 12,
-    backgroundColor: "#22d3ee", alignItems: "center", justifyContent: "center",
+    width: "100%",
+    height: 50,
+    borderRadius: 12,
+    backgroundColor: "#22d3ee",
+    alignItems: "center",
+    justifyContent: "center",
     marginTop: 4,
   },
   btnDisabled: { opacity: 0.5 },
