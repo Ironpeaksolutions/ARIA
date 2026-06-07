@@ -24,9 +24,12 @@ export default function SignInPage() {
           <p style={{ color: "#64748b", fontSize: "13px", margin: 0, letterSpacing: 2, textTransform: "uppercase" }}>
             Welcome back to
           </p>
-          <h1 style={{ color: "#f0f9ff", fontSize: "28px", fontWeight: 700, letterSpacing: 6, margin: 0 }}>
+          <h1 style={{ color: "#f0f9ff", fontSize: "28px", fontWeight: 700, letterSpacing: 6, margin: "4px 0 6px" }}>
             ARIA
           </h1>
+          <p style={{ color: "#22d3ee", fontSize: "11px", margin: 0, letterSpacing: 1.5, textTransform: "uppercase", opacity: 0.8 }}>
+            Adaptive Responsive Intelligent Assistant
+          </p>
         </div>
       </div>
 
@@ -35,6 +38,13 @@ export default function SignInPage() {
         path="/sign-in"
         signUpUrl="/sign-up"
         fallbackRedirectUrl="/"
+        appearance={{
+          elements: {
+            headerTitle: { display: "none" },
+            headerSubtitle: { display: "none" },
+            header: { display: "none" },
+          },
+        }}
       />
     </div>
   );
