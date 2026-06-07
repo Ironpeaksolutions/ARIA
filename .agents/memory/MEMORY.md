@@ -1,0 +1,1 @@
+- [Clerk auth setup](clerk-auth-setup.md) — Clerk is provisioned (Replit-managed); web uses cookies, mobile uses Bearer tokens via authHeaders() utility.

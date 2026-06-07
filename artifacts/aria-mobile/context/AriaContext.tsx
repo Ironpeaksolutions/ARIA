@@ -3,6 +3,7 @@ import { fetch } from "expo/fetch";
 import { Audio } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { playTTS, stopAudio } from "@/utils/audio";
+import { authHeaders } from "@/utils/authToken";
 
 export type Model = "auto" | "gpt" | "claude" | "gemini";
 export type OrbState = "idle" | "listen" | "process" | "speak";
@@ -71,6 +72,14 @@ function getModelPath(model: Model): string {
 
 function makeId(): string {
   return Date.now().toString() + Math.random().toString(36).substr(2, 9);
+}
+
+async function apiFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const ah = await authHeaders();
+  return fetch(url, {
+    ...options,
+    headers: { ...ah, ...(options.headers as Record<string, string> || {}) },
+  });
 }
 
 // ─── Client-side instant responses ───────────────────────────────────────────
@@ -143,7 +152,6 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
   const isRecordingRef = useRef(false);
   const isStreamingRef = useRef(false);
 
-  // Keep refs in sync
   useEffect(() => { autoListenRef.current = autoListenEnabled; }, [autoListenEnabled]);
   useEffect(() => { isRecordingRef.current = isRecording; }, [isRecording]);
   useEffect(() => { isStreamingRef.current = isStreaming; }, [isStreaming]);
@@ -210,7 +218,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
       const modelKeys: Model[] = ["gpt", "claude", "gemini", "auto"];
       const results = await Promise.all(
         paths.map((p) =>
-          fetch(`${base}/api/${p}/conversations`)
+          apiFetch(`${base}/api/${p}/conversations`)
             .then((r) => r.json() as Promise<Array<{ id: number; title: string; createdAt: string }>>)
             .catch(() => [] as Array<{ id: number; title: string; createdAt: string }>)
         )
@@ -242,7 +250,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
     try {
       const base = getBaseUrl();
       const path = getModelPath(conv.model);
-      const resp = await fetch(`${base}/api/${path}/conversations/${conv.id}`);
+      const resp = await apiFetch(`${base}/api/${path}/conversations/${conv.id}`);
       const data = await resp.json() as { messages: Array<{ id: number; role: string; content: string; createdAt: string }> };
       const loaded: Message[] = data.messages.map((m) => ({
         id: m.id.toString(),
@@ -264,7 +272,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
     try {
       const base = getBaseUrl();
       const path = getModelPath(convModel);
-      await fetch(`${base}/api/${path}/conversations/${id}`, { method: "DELETE" });
+      await apiFetch(`${base}/api/${path}/conversations/${id}`, { method: "DELETE" });
       setConversations((prev) => prev.filter((c) => c.id !== id));
       if (activeConvIdRef.current === id) {
         setMessages([]);
@@ -278,7 +286,6 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
 
   // ─── Instant client-side response handler ──────────────────────────────────
   const handleInstantResponse = useCallback((text: string, capturedModel: Model, capturedTts: boolean): boolean => {
-    // Time
     const timeResp = detectTimeQuery(text);
     if (timeResp) {
       const reply = `It's ${timeResp}.`;
@@ -289,7 +296,6 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
       return true;
     }
 
-    // Date
     const dateResp = detectDateQuery(text);
     if (dateResp) {
       const reply = `Today is ${dateResp}.`;
@@ -300,7 +306,6 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
       return true;
     }
 
-    // Timer
     const timerMatch = detectTimerRequest(text);
     if (timerMatch) {
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
@@ -335,7 +340,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
     try {
       let convId = activeConvIdRef.current;
       if (!convId) {
-        const createResp = await fetch(`${base}/api/${path}/conversations`, {
+        const createResp = await apiFetch(`${base}/api/${path}/conversations`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title: text.trim().slice(0, 50) }),
@@ -349,7 +354,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
       const assistantId = makeId();
       setMessages((prev) => [{ id: assistantId, role: "assistant", content: "", model: capturedModel, createdAt: new Date() }, ...prev]);
 
-      const resp = await fetch(`${base}/api/${path}/conversations/${convId}/messages`, {
+      const resp = await apiFetch(`${base}/api/${path}/conversations/${convId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({ content: text.trim() }),
@@ -448,7 +453,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
 
       let convId = activeConvIdRef.current;
       if (!convId) {
-        const createResp = await fetch(`${base}/api/openai/conversations`, {
+        const createResp = await apiFetch(`${base}/api/openai/conversations`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title: "Voice conversation" }),
@@ -468,7 +473,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
       ]);
       setOrbState("speak");
 
-      const voiceResp = await fetch(`${base}/api/openai/conversations/${convId}/voice-messages`, {
+      const voiceResp = await apiFetch(`${base}/api/openai/conversations/${convId}/voice-messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({ audio: audioBase64 }),
@@ -504,7 +509,6 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Run timer/time/date detection on transcribed voice input too
       if (userTranscript) {
         const matched = handleInstantResponse(userTranscript, capturedModel, capturedTts);
         if (matched) {

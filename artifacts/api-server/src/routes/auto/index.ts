@@ -1,10 +1,11 @@
 import { Router } from "express";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { ai } from "@workspace/integrations-gemini-ai";
+import { requireAuth } from "../../middlewares/requireAuth";
 
 const router = Router();
 
@@ -34,15 +35,12 @@ async function classifyQuery(content: string, history: string): Promise<RoutedMo
         {
           role: "system",
           content: `You are a query router for a voice assistant. Reply with ONLY one word — GPT, CLAUDE, GEMINI, or SEARCH — based on these rules:
-- SEARCH: weather, current news, sports scores, stock prices, live events, "what's happening", today's headlines, current conditions
+- SEARCH: weather, current news, sports scores, stock prices, live events, today's headlines, current conditions
 - GPT: coding, debugging, APIs, software, technical questions, general knowledge, logic, how-to questions
 - CLAUDE: creative writing, storytelling, philosophy, ethics, emotional support, essay writing, nuanced analysis
 - GEMINI: mathematics, physics, chemistry, biology, statistics, scientific calculations, data analysis`,
         },
-        {
-          role: "user",
-          content: history ? `Context:\n${history}\n\nQuery: ${content}` : content,
-        },
+        { role: "user", content: history ? `Context:\n${history}\n\nQuery: ${content}` : content },
       ],
       max_completion_tokens: 5,
     });
@@ -59,19 +57,15 @@ async function classifyQuery(content: string, history: string): Promise<RoutedMo
 async function streamSearch(userContent: string, res: import("express").Response): Promise<string> {
   const response = await openai.chat.completions.create({
     model: "gpt-5.4",
-    max_completion_tokens: 512,
+    max_completion_tokens: 1024,
     messages: [
-      {
-        role: "system",
-        content: `You are ARIA, a voice assistant. Answer in 1-3 sentences using plain spoken language — no markdown, no bullet points. Be direct and concise like Alexa.`,
-      },
+      { role: "system", content: `You are ARIA, a voice assistant. Answer using plain spoken language — no markdown, no bullet points. Be direct and conversational.` },
       { role: "user", content: userContent },
     ],
     tools: [{ type: "web_search_preview" as "web_search_preview" }],
     tool_choice: "auto",
     stream: true,
   });
-
   let full = "";
   for await (const chunk of response) {
     const c = chunk.choices[0]?.delta?.content;
@@ -83,13 +77,13 @@ async function streamSearch(userContent: string, res: import("express").Response
 async function streamGpt(convId: number, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant" | "system", content: m.content }));
-  let full = "";
   const stream = await openai.chat.completions.create({
     model: "gpt-5.4",
     max_completion_tokens: 8192,
     messages: [{ role: "system", content: ARIA_SYSTEM }, ...chatMessages],
     stream: true,
   });
+  let full = "";
   for await (const chunk of stream) {
     const c = chunk.choices[0]?.delta?.content;
     if (c) { full += c; res.write(`data: ${JSON.stringify({ content: c })}\n\n`); }
@@ -100,13 +94,8 @@ async function streamGpt(convId: number, res: import("express").Response): Promi
 async function streamClaude(convId: number, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
   const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+  const stream = anthropic.messages.stream({ model: "claude-opus-4-8", max_tokens: 8192, system: ARIA_SYSTEM, messages: chatMessages });
   let full = "";
-  const stream = anthropic.messages.stream({
-    model: "claude-opus-4-8",
-    max_tokens: 8192,
-    system: ARIA_SYSTEM,
-    messages: chatMessages,
-  });
   for await (const event of stream) {
     if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
       full += event.delta.text;
@@ -118,16 +107,9 @@ async function streamClaude(convId: number, res: import("express").Response): Pr
 
 async function streamGemini(convId: number, res: import("express").Response): Promise<string> {
   const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
-  const chatMessages = history.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user" as "user" | "model",
-    parts: [{ text: m.content }],
-  }));
+  const chatMessages = history.map((m) => ({ role: m.role === "assistant" ? "model" : "user" as "user" | "model", parts: [{ text: m.content }] }));
+  const stream = await ai.models.generateContentStream({ model: "gemini-3.1-pro-preview", contents: chatMessages, config: { maxOutputTokens: 8192, systemInstruction: { parts: [{ text: ARIA_SYSTEM }] } } });
   let full = "";
-  const stream = await ai.models.generateContentStream({
-    model: "gemini-3.1-pro-preview",
-    contents: chatMessages,
-    config: { maxOutputTokens: 8192, systemInstruction: { parts: [{ text: ARIA_SYSTEM }] } },
-  });
   for await (const chunk of stream) {
     const text = chunk.text;
     if (text) { full += text; res.write(`data: ${JSON.stringify({ content: text })}\n\n`); }
@@ -135,31 +117,34 @@ async function streamGemini(convId: number, res: import("express").Response): Pr
   return full;
 }
 
-router.get("/conversations", async (_req, res) => {
+router.get("/conversations", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
   try {
-    const rows = await db.select().from(conversations).orderBy(conversations.createdAt);
+    const rows = await db.select().from(conversations).where(eq(conversations.userId, userId)).orderBy(conversations.createdAt);
     res.json(rows.map((c) => ({ id: c.id, title: c.title, createdAt: c.createdAt.toISOString() })));
   } catch {
     res.status(500).json({ error: "Failed to list conversations" });
   }
 });
 
-router.post("/conversations", async (req, res) => {
+router.post("/conversations", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
   const title = req.body?.title;
   if (typeof title !== "string") return res.status(400).json({ error: "Invalid request body" });
   try {
-    const [conv] = await db.insert(conversations).values({ title }).returning();
+    const [conv] = await db.insert(conversations).values({ userId, title }).returning();
     res.status(201).json({ id: conv.id, title: conv.title, createdAt: conv.createdAt.toISOString() });
   } catch {
     res.status(500).json({ error: "Failed to create conversation" });
   }
 });
 
-router.get("/conversations/:id", async (req, res) => {
+router.get("/conversations/:id", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: "Invalid id" });
   try {
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
+    const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, id), eq(conversations.userId, userId)));
     if (!conv) return res.status(404).json({ error: "Not found" });
     const msgs = await db.select().from(messages).where(eq(messages.conversationId, id)).orderBy(messages.createdAt);
     res.json({
@@ -171,11 +156,12 @@ router.get("/conversations/:id", async (req, res) => {
   }
 });
 
-router.delete("/conversations/:id", async (req, res) => {
+router.delete("/conversations/:id", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: "Invalid id" });
   try {
-    const deleted = await db.delete(conversations).where(eq(conversations.id, id)).returning();
+    const deleted = await db.delete(conversations).where(and(eq(conversations.id, id), eq(conversations.userId, userId))).returning();
     if (deleted.length === 0) return res.status(404).json({ error: "Not found" });
     res.status(204).end();
   } catch {
@@ -183,18 +169,18 @@ router.delete("/conversations/:id", async (req, res) => {
   }
 });
 
-router.post("/conversations/:id/messages", async (req, res) => {
+router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
   const convId = Number(req.params.id);
   const userContent = req.body?.content;
   if (!convId || typeof userContent !== "string") return res.status(400).json({ error: "Invalid request" });
 
   try {
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
+    const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, convId), eq(conversations.userId, userId)));
     if (!conv) return res.status(404).json({ error: "Conversation not found" });
 
     const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
     const historyText = history.slice(-6).map((m) => `${m.role}: ${m.content.slice(0, 200)}`).join("\n");
-
     const routedTo = await classifyQuery(userContent, historyText);
 
     await db.insert(messages).values({ conversationId: convId, role: "user", content: userContent });
@@ -206,15 +192,10 @@ router.post("/conversations/:id/messages", async (req, res) => {
     res.write(`data: ${JSON.stringify({ routedTo: routedTo === "search" ? "gpt" : routedTo })}\n\n`);
 
     let fullResponse = "";
-    if (routedTo === "search") {
-      fullResponse = await streamSearch(userContent, res);
-    } else if (routedTo === "claude") {
-      fullResponse = await streamClaude(convId, res);
-    } else if (routedTo === "gemini") {
-      fullResponse = await streamGemini(convId, res);
-    } else {
-      fullResponse = await streamGpt(convId, res);
-    }
+    if (routedTo === "search") fullResponse = await streamSearch(userContent, res);
+    else if (routedTo === "claude") fullResponse = await streamClaude(convId, res);
+    else if (routedTo === "gemini") fullResponse = await streamGemini(convId, res);
+    else fullResponse = await streamGpt(convId, res);
 
     await db.insert(messages).values({ conversationId: convId, role: "assistant", content: fullResponse });
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);

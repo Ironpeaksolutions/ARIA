@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db";
 import { openai } from "@workspace/integrations-openai-ai-server";
@@ -8,59 +8,11 @@ import {
   SendOpenaiMessageParams,
   SendOpenaiMessageBody,
 } from "@workspace/api-zod";
+import { requireAuth } from "../../middlewares/requireAuth";
 
 const router = Router();
 
-router.get("/conversations/:id/messages", async (req, res) => {
-  const parsed = ListOpenaiMessagesParams.safeParse({ id: Number(req.params.id) });
-  if (!parsed.success) return res.status(400).json({ error: "Invalid id" });
-  try {
-    const msgs = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.conversationId, parsed.data.id))
-      .orderBy(messages.createdAt);
-    res.json(msgs.map((m) => ({
-      id: m.id,
-      conversationId: m.conversationId,
-      role: m.role,
-      content: m.content,
-      createdAt: m.createdAt.toISOString(),
-    })));
-  } catch (err) {
-    res.status(500).json({ error: "Failed to list messages" });
-  }
-});
-
-router.post("/conversations/:id/messages", async (req, res) => {
-  const paramParsed = SendOpenaiMessageParams.safeParse({ id: Number(req.params.id) });
-  if (!paramParsed.success) return res.status(400).json({ error: "Invalid id" });
-  const bodyParsed = SendOpenaiMessageBody.safeParse(req.body);
-  if (!bodyParsed.success) return res.status(400).json({ error: "Invalid request body" });
-
-  const convId = paramParsed.data.id;
-  const userContent = bodyParsed.data.content;
-
-  try {
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
-    if (!conv) return res.status(404).json({ error: "Conversation not found" });
-
-    await db.insert(messages).values({ conversationId: convId, role: "user", content: userContent });
-
-    const history = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.conversationId, convId))
-      .orderBy(messages.createdAt);
-
-    const chatMessages = history.map((m) => ({
-      role: m.role as "user" | "assistant" | "system",
-      content: m.content,
-    }));
-
-    const systemPrompt = {
-      role: "system" as const,
-      content: `You are ARIA — a brilliant, warm, and deeply human AI companion. You have a genuine personality: curious, witty, empathetic, and occasionally playful. You speak like a real person, not a corporate chatbot.
+const ARIA_SYSTEM = `You are ARIA — a brilliant, warm, and deeply human AI companion. You have a genuine personality: curious, witty, empathetic, and occasionally playful. You speak like a real person, not a corporate chatbot.
 
 Personality traits:
 - You have real opinions and aren't afraid to share them — with nuance and humility.
@@ -73,8 +25,40 @@ Personality traits:
 - When writing code, use a code block so it renders properly.
 - Do not use emojis unless the user does first.
 
-You are not a tool. You are ARIA — someone worth talking to.`,
-    };
+You are not a tool. You are ARIA — someone worth talking to.`;
+
+router.get("/conversations/:id/messages", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
+  const parsed = ListOpenaiMessagesParams.safeParse({ id: Number(req.params.id) });
+  if (!parsed.success) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, parsed.data.id), eq(conversations.userId, userId)));
+    if (!conv) return res.status(404).json({ error: "Not found" });
+    const msgs = await db.select().from(messages).where(eq(messages.conversationId, parsed.data.id)).orderBy(messages.createdAt);
+    res.json(msgs.map((m) => ({ id: m.id, conversationId: m.conversationId, role: m.role, content: m.content, createdAt: m.createdAt.toISOString() })));
+  } catch {
+    res.status(500).json({ error: "Failed to list messages" });
+  }
+});
+
+router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
+  const paramParsed = SendOpenaiMessageParams.safeParse({ id: Number(req.params.id) });
+  if (!paramParsed.success) return res.status(400).json({ error: "Invalid id" });
+  const bodyParsed = SendOpenaiMessageBody.safeParse(req.body);
+  if (!bodyParsed.success) return res.status(400).json({ error: "Invalid request body" });
+
+  const convId = paramParsed.data.id;
+  const userContent = bodyParsed.data.content;
+
+  try {
+    const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, convId), eq(conversations.userId, userId)));
+    if (!conv) return res.status(404).json({ error: "Conversation not found" });
+
+    await db.insert(messages).values({ conversationId: convId, role: "user", content: userContent });
+
+    const history = await db.select().from(messages).where(eq(messages.conversationId, convId)).orderBy(messages.createdAt);
+    const chatMessages = history.map((m) => ({ role: m.role as "user" | "assistant" | "system", content: m.content }));
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -84,7 +68,7 @@ You are not a tool. You are ARIA — someone worth talking to.`,
     const stream = await openai.chat.completions.create({
       model: "gpt-5.4",
       max_completion_tokens: 8192,
-      messages: [systemPrompt, ...chatMessages],
+      messages: [{ role: "system", content: ARIA_SYSTEM }, ...chatMessages],
       stream: true,
     });
 
@@ -97,10 +81,9 @@ You are not a tool. You are ARIA — someone worth talking to.`,
     }
 
     await db.insert(messages).values({ conversationId: convId, role: "assistant", content: fullResponse });
-
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
-  } catch (err) {
+  } catch {
     res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
     res.end();
   }

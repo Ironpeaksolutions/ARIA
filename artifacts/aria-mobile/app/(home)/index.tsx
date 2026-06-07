@@ -20,6 +20,8 @@ import { ConversationSidebar } from "@/components/ConversationSidebar";
 import { TimerWidget } from "@/components/TimerWidget";
 import { useAria } from "@/context/AriaContext";
 import { useColors } from "@/hooks/useColors";
+import { useAuth } from "@clerk/expo";
+import { useRouter } from "expo-router";
 
 const MODEL_SUBTITLE: Record<string, string> = {
   auto: "Routes to the best AI — or ask about weather, news, set timers",
@@ -31,6 +33,8 @@ const MODEL_SUBTITLE: Record<string, string> = {
 export default function HomeScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { signOut } = useAuth();
+  const router = useRouter();
   const {
     model, setModel, orbState, messages, conversations,
     activeConversationId, isStreaming, isRecording, isSpeaking,
@@ -69,7 +73,6 @@ export default function HomeScreen() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={0}>
 
-        {/* Header */}
         <View style={[styles.header, { paddingTop: topPad + 8, borderBottomColor: colors.border }]}>
           <Pressable
             onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setSidebarOpen(true); }}
@@ -81,29 +84,18 @@ export default function HomeScreen() {
           <Text style={[styles.logo, { color: colors.primary }]}>ARIA</Text>
 
           <View style={styles.headerRight}>
-            {/* Hands-free toggle */}
             <Pressable
               onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); toggleAutoListen(); }}
               style={styles.headerBtn} testID="auto-listen-toggle"
             >
-              <Feather
-                name="radio"
-                size={19}
-                color={autoListenEnabled ? colors.primary : colors.mutedForeground}
-              />
+              <Feather name="radio" size={19} color={autoListenEnabled ? colors.primary : colors.mutedForeground} />
             </Pressable>
-            {/* TTS toggle */}
             <Pressable
               onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); toggleTts(); }}
               style={styles.headerBtn} testID="tts-toggle"
             >
-              <Feather
-                name={ttsEnabled ? "volume-2" : "volume-x"}
-                size={20}
-                color={ttsEnabled ? colors.primary : colors.mutedForeground}
-              />
+              <Feather name={ttsEnabled ? "volume-2" : "volume-x"} size={20} color={ttsEnabled ? colors.primary : colors.mutedForeground} />
             </Pressable>
-            {/* New conversation */}
             <Pressable
               onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); startNewConversation(); }}
               style={styles.headerBtn} testID="new-conversation"
@@ -113,7 +105,6 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* Hands-free banner */}
         {autoListenEnabled && (
           <View style={[styles.handsFreeBanner, { backgroundColor: colors.muted, borderColor: colors.primary }]}>
             <Feather name="radio" size={12} color={colors.primary} />
@@ -123,7 +114,6 @@ export default function HomeScreen() {
 
         <ModelSwitcher model={model} onSelect={setModel} />
 
-        {/* Active timer */}
         {timer && (
           <TimerWidget
             secondsLeft={timer.secondsLeft}
@@ -231,36 +221,17 @@ const styles = StyleSheet.create({
   headerRight: { flexDirection: "row", alignItems: "center" },
   logo: { fontSize: 18, fontWeight: "700", letterSpacing: 4, fontFamily: "Inter_700Bold" },
   handsFreeBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginHorizontal: 16,
-    marginTop: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
+    flexDirection: "row", alignItems: "center", gap: 6,
+    marginHorizontal: 16, marginTop: 8,
+    paddingHorizontal: 12, paddingVertical: 6,
+    borderRadius: 8, borderWidth: 1,
   },
   handsFreeText: { fontSize: 11, fontFamily: "Inter_400Regular", flex: 1 },
-  emptyState: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 14,
-    paddingHorizontal: 28,
-  },
+  emptyState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, paddingHorizontal: 28 },
   emptyTitle: { fontSize: 22, fontWeight: "600", textAlign: "center", fontFamily: "Inter_600SemiBold" },
   emptySubtitle: { fontSize: 13, textAlign: "center", lineHeight: 19, fontFamily: "Inter_400Regular" },
   orbLabel: { fontSize: 16, fontWeight: "600", letterSpacing: 1, fontFamily: "Inter_600SemiBold" },
-  routerBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
+  routerBadge: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
   routerText: { fontSize: 11, fontWeight: "700", letterSpacing: 1, fontFamily: "Inter_700Bold" },
   hints: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 4 },

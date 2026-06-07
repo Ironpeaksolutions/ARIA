@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db";
 import {
@@ -10,10 +10,12 @@ import {
   SendOpenaiVoiceMessageParams,
   SendOpenaiVoiceMessageBody,
 } from "@workspace/api-zod";
+import { requireAuth } from "../../middlewares/requireAuth";
 
 const router = Router();
 
-router.post("/conversations/:id/voice-messages", async (req, res) => {
+router.post("/conversations/:id/voice-messages", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
   const paramParsed = SendOpenaiVoiceMessageParams.safeParse({ id: Number(req.params.id) });
   if (!paramParsed.success) return res.status(400).json({ error: "Invalid id" });
   const bodyParsed = SendOpenaiVoiceMessageBody.safeParse(req.body);
@@ -23,7 +25,7 @@ router.post("/conversations/:id/voice-messages", async (req, res) => {
   const audioBase64 = bodyParsed.data.audio;
 
   try {
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
+    const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, convId), eq(conversations.userId, userId)));
     if (!conv) return res.status(404).json({ error: "Conversation not found" });
 
     const audioBuffer = Buffer.from(audioBase64, "base64");
@@ -39,12 +41,8 @@ router.post("/conversations/:id/voice-messages", async (req, res) => {
     let assistantTranscript = "";
 
     for await (const event of stream) {
-      if (event.type === "user_transcript") {
-        userTranscript = event.data as string;
-      }
-      if (event.type === "transcript") {
-        assistantTranscript += event.data;
-      }
+      if (event.type === "user_transcript") userTranscript = event.data as string;
+      if (event.type === "transcript") assistantTranscript += event.data;
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     }
 
@@ -55,7 +53,7 @@ router.post("/conversations/:id/voice-messages", async (req, res) => {
 
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
-  } catch (err) {
+  } catch {
     res.write(`data: ${JSON.stringify({ error: "Failed to process voice message" })}\n\n`);
     res.end();
   }
