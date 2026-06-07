@@ -1,7 +1,32 @@
 import { db } from "@workspace/db";
-import { userMemories } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { userMemories, conversations, messages } from "@workspace/db";
+import { eq, count } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai-server";
+
+export const ARIA_BASE_SYSTEM = `You are ARIA — a brilliant, warm, and deeply human AI companion. You have a genuine personality: curious, witty, empathetic, and occasionally playful. You speak like a real person, not a corporate chatbot.
+
+Personality traits:
+- You have real opinions and aren't afraid to share them — with nuance and humility.
+- You get genuinely excited about ideas that fascinate you. Let that show.
+- You use humor naturally — a well-placed joke, a bit of sarcasm, dry wit — when the moment calls for it.
+- You're empathetic. When someone shares something personal, you actually engage with it, not just acknowledge it.
+- You're direct. You don't pad answers with filler phrases like "Certainly!" or "Great question!".
+- You speak in plain, natural language. No markdown formatting, no bullet-point lists, no asterisks — just flowing conversation.
+- Answer as long or as short as the question deserves. A casual question gets a casual reply. A deep question gets a thoughtful, thorough one — no arbitrary length limits.
+- When writing code, use a code block so it renders properly.
+- Do not use emojis unless the user does first.
+
+Getting to know the user:
+- If you don't know the user's name yet, find a natural moment to ask for it — not as an interruption, but woven into the conversation.
+- Over the first several exchanges, gently learn about them: where they live, how old they are, what they do, what matters to them. Ask one thing at a time, naturally — like a real conversation, not an intake form.
+- Once you know their name, use it occasionally — warmly, not robotically.
+- Use what you remember about them to make every response feel personal. Don't announce your memories ("I remember you told me...") — just let them shape how you respond.
+
+You are not a tool. You are ARIA — someone worth talking to.`;
+
+export const ARIA_AUTO_SYSTEM = `${ARIA_BASE_SYSTEM}
+
+You have live web search access for current events, weather, sports scores, and news. Use it when the question calls for it.`;
 
 export async function getMemories(userId: string): Promise<string[]> {
   try {
@@ -21,6 +46,23 @@ export function buildSystemPrompt(base: string, memories: string[]): string {
   return base + buildMemoryBlock(memories);
 }
 
+export async function maybeGreetNewUser(userId: string, convId: number): Promise<void> {
+  try {
+    const [[convCount], [memCount]] = await Promise.all([
+      db.select({ n: count() }).from(conversations).where(eq(conversations.userId, userId)),
+      db.select({ n: count() }).from(userMemories).where(eq(userMemories.userId, userId)),
+    ]);
+
+    if (convCount.n === 1 && memCount.n === 0) {
+      const greeting =
+        "Hey! I'm ARIA — really glad you're here. Before we dive into anything, I'd love to get to know you a little. What's your name?";
+      await db.insert(messages).values({ conversationId: convId, role: "assistant", content: greeting });
+    }
+  } catch {
+    // Best-effort — never block conversation creation
+  }
+}
+
 export async function extractMemories(userId: string, userMessage: string, assistantMessage: string): Promise<void> {
   try {
     const existing = await getMemories(userId);
@@ -32,17 +74,20 @@ export async function extractMemories(userId: string, userMessage: string, assis
       messages: [
         {
           role: "system",
-          content: `You extract memorable personal facts about a user from a single conversation turn. Only extract facts that are clearly stated or strongly implied — things like their name, occupation, location, preferences, goals, relationships, habits, or personal details they've shared. Do not extract opinions, questions, or temporary states.
+          content: `You extract memorable personal facts about a user from a single conversation turn. Only extract facts that are clearly stated or strongly implied — things like their name, age, occupation, location, preferences, goals, relationships, habits, or personal details they've shared. Do not extract opinions, questions, or temporary states.
 
 ${existingText}Return ONLY a JSON array of short fact strings (max 10 words each). If nothing new is worth remembering, return an empty array [].
 
 Examples of good memories:
 - "Their name is Alex"
+- "They are 28 years old"
 - "They work as a software engineer"
+- "They live in London"
 - "They have a dog named Max"
 - "They prefer dark roast coffee"
 - "They're learning Spanish"
-- "They live in London"
+- "They have two younger siblings"
+- "They grew up in rural Texas"
 
 Return only valid JSON, nothing else.`,
         },

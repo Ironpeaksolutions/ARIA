@@ -8,6 +8,7 @@ import {
   DeleteOpenaiConversationParams,
 } from "@workspace/api-zod";
 import { requireAuth } from "../../middlewares/requireAuth";
+import { maybeGreetNewUser } from "../../lib/memory";
 
 const router = Router();
 
@@ -31,6 +32,7 @@ router.post("/conversations", requireAuth, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Invalid request body" });
   try {
     const [conv] = await db.insert(conversations).values({ userId, title: parsed.data.title }).returning();
+    maybeGreetNewUser(userId, conv.id);
     res.status(201).json({ id: conv.id, title: conv.title, createdAt: conv.createdAt.toISOString() });
   } catch {
     res.status(500).json({ error: "Failed to create conversation" });
