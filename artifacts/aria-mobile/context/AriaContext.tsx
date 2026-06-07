@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from "react";
 import { fetch } from "expo/fetch";
 import { Audio } from "expo-av";
+import { playTTS, stopAudio } from "@/utils/audio";
 
 export type Model = "auto" | "gpt" | "claude" | "gemini";
 export type OrbState = "idle" | "listen" | "process" | "speak";
@@ -30,6 +31,9 @@ interface AriaContextValue {
   activeConversationId: number | null;
   isStreaming: boolean;
   isRecording: boolean;
+  isSpeaking: boolean;
+  ttsEnabled: boolean;
+  toggleTts: () => void;
   sendTextMessage: (text: string) => Promise<void>;
   startRecording: () => Promise<void>;
   stopRecording: () => Promise<void>;
@@ -64,8 +68,29 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState(true);
   const activeConvIdRef = useRef<number | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
+
+  const toggleTts = useCallback(() => {
+    setTtsEnabled((prev) => {
+      if (prev) stopAudio().catch(() => {});
+      return !prev;
+    });
+  }, []);
+
+  const speakText = useCallback(async (text: string, enabled: boolean) => {
+    if (!enabled || !text.trim()) return;
+    setIsSpeaking(true);
+    setOrbState("speak");
+    try {
+      await playTTS(getBaseUrl(), text);
+    } finally {
+      setIsSpeaking(false);
+      setOrbState("idle");
+    }
+  }, []);
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -144,6 +169,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
     if (!text.trim() || isStreaming) return;
     const base = getBaseUrl();
     const capturedModel = model;
+    const capturedTts = ttsEnabled;
     const path = getModelPath(capturedModel);
 
     const userMsg: Message = {
@@ -180,7 +206,6 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date(),
       };
       setMessages((prev) => [assistantMsg, ...prev]);
-      setOrbState("speak");
 
       const resp = await fetch(`${base}/api/${path}/conversations/${convId}/messages`, {
         method: "POST",
@@ -192,6 +217,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
       if (!reader) throw new Error("No response body");
       const decoder = new TextDecoder();
       let buffer = "";
+      let fullResponse = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -211,6 +237,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
               );
             }
             if (parsed.content) {
+              fullResponse += parsed.content;
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + parsed.content } : m))
               );
@@ -219,8 +246,12 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      setIsStreaming(false);
       await fetchConversations();
+      await speakText(fullResponse, capturedTts);
     } catch {
+      setIsStreaming(false);
+      setOrbState("idle");
       const errMsg: Message = {
         id: makeId(),
         role: "assistant",
@@ -229,11 +260,8 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date(),
       };
       setMessages((prev) => [errMsg, ...prev]);
-    } finally {
-      setIsStreaming(false);
-      setOrbState("idle");
     }
-  }, [model, isStreaming, fetchConversations]);
+  }, [model, isStreaming, ttsEnabled, fetchConversations, speakText]);
 
   const startRecording = useCallback(async () => {
     if (isRecording || isStreaming) return;
@@ -265,6 +293,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
 
     const base = getBaseUrl();
     const capturedModel = model;
+    const capturedTts = ttsEnabled;
 
     try {
       const recording = recordingRef.current;
@@ -317,6 +346,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
       if (!voiceReader) throw new Error("No voice response body");
       const decoder = new TextDecoder();
       let buffer = "";
+      let fullAssistantText = "";
 
       while (true) {
         const { done, value } = await voiceReader.read();
@@ -335,6 +365,7 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
               );
             }
             if (parsed.type === "transcript" && parsed.data) {
+              fullAssistantText += parsed.data;
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantMsgId ? { ...m, content: m.content + parsed.data } : m))
               );
@@ -343,9 +374,13 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      setIsStreaming(false);
       await fetchConversations();
+      await speakText(fullAssistantText, capturedTts);
     } catch (e) {
       console.error("stopRecording error", e);
+      setIsStreaming(false);
+      setOrbState("idle");
       const errMsg: Message = {
         id: makeId(),
         role: "assistant",
@@ -354,17 +389,15 @@ export function AriaProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date(),
       };
       setMessages((prev) => [errMsg, ...prev]);
-    } finally {
-      setIsStreaming(false);
-      setOrbState("idle");
     }
-  }, [isRecording, model, fetchConversations]);
+  }, [isRecording, model, ttsEnabled, fetchConversations, speakText]);
 
   return (
     <AriaContext.Provider
       value={{
         model, setModel, orbState, messages, conversations,
-        activeConversationId, isStreaming, isRecording,
+        activeConversationId, isStreaming, isRecording, isSpeaking,
+        ttsEnabled, toggleTts,
         sendTextMessage, startRecording, stopRecording,
         startNewConversation, loadConversation, fetchConversations, deleteConversation,
       }}

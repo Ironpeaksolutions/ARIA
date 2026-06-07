@@ -5,6 +5,7 @@ import anthropicRouter from "./anthropic";
 import geminiRouter from "./gemini";
 import searchRouter from "./search";
 import autoRouter from "./auto";
+import ttsRouter from "./tts";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use("/anthropic", anthropicRouter);
 router.use("/gemini", geminiRouter);
 router.use("/search", searchRouter);
 router.use("/auto", autoRouter);
+router.use("/tts", ttsRouter);
 
 export default router;

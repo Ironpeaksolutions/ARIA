@@ -39,6 +39,9 @@ export default function HomeScreen() {
     activeConversationId,
     isStreaming,
     isRecording,
+    isSpeaking,
+    ttsEnabled,
+    toggleTts,
     sendTextMessage,
     startRecording,
     stopRecording,
@@ -65,6 +68,14 @@ export default function HomeScreen() {
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
+  const orbLabel = isRecording
+    ? "Listening..."
+    : isStreaming
+    ? "Thinking..."
+    : isSpeaking
+    ? "Speaking..."
+    : null;
+
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView
@@ -86,16 +97,32 @@ export default function HomeScreen() {
 
           <Text style={[styles.logo, { color: colors.primary }]}>ARIA</Text>
 
-          <Pressable
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              startNewConversation();
-            }}
-            style={styles.headerBtn}
-            testID="new-conversation"
-          >
-            <Feather name="edit-2" size={20} color={colors.mutedForeground} />
-          </Pressable>
+          <View style={styles.headerRight}>
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                toggleTts();
+              }}
+              style={styles.headerBtn}
+              testID="tts-toggle"
+            >
+              <Feather
+                name={ttsEnabled ? "volume-2" : "volume-x"}
+                size={20}
+                color={ttsEnabled ? colors.primary : colors.mutedForeground}
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                startNewConversation();
+              }}
+              style={styles.headerBtn}
+              testID="new-conversation"
+            >
+              <Feather name="edit-2" size={20} color={colors.mutedForeground} />
+            </Pressable>
+          </View>
         </View>
 
         <ModelSwitcher model={model} onSelect={setModel} />
@@ -103,21 +130,27 @@ export default function HomeScreen() {
         {messages.length === 0 ? (
           <View style={styles.emptyState}>
             <Orb state={orbState} size={150} />
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-              {model === "auto" ? "Ask me anything" : "How can I help?"}
-            </Text>
-            <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-              {MODEL_SUBTITLE[model]}
-            </Text>
-            {model === "auto" && (
-              <View style={[styles.routerBadge, { borderColor: colors.border, backgroundColor: colors.muted }]}>
-                <View style={[styles.dot, { backgroundColor: "#22d3ee" }]} />
-                <Text style={[styles.routerText, { color: colors.mutedForeground }]}>GPT</Text>
-                <View style={[styles.dot, { backgroundColor: "#f97316" }]} />
-                <Text style={[styles.routerText, { color: colors.mutedForeground }]}>Claude</Text>
-                <View style={[styles.dot, { backgroundColor: "#a78bfa" }]} />
-                <Text style={[styles.routerText, { color: colors.mutedForeground }]}>Gemini</Text>
-              </View>
+            {orbLabel ? (
+              <Text style={[styles.orbLabel, { color: colors.primary }]}>{orbLabel}</Text>
+            ) : (
+              <>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  {model === "auto" ? "Ask me anything" : "How can I help?"}
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
+                  {MODEL_SUBTITLE[model]}
+                </Text>
+                {model === "auto" && (
+                  <View style={[styles.routerBadge, { borderColor: colors.border, backgroundColor: colors.muted }]}>
+                    <View style={[styles.dot, { backgroundColor: "#22d3ee" }]} />
+                    <Text style={[styles.routerText, { color: colors.mutedForeground }]}>GPT</Text>
+                    <View style={[styles.dot, { backgroundColor: "#f97316" }]} />
+                    <Text style={[styles.routerText, { color: colors.mutedForeground }]}>Claude</Text>
+                    <View style={[styles.dot, { backgroundColor: "#a78bfa" }]} />
+                    <Text style={[styles.routerText, { color: colors.mutedForeground }]}>Gemini</Text>
+                  </View>
+                )}
+              </>
             )}
           </View>
         ) : (
@@ -131,9 +164,12 @@ export default function HomeScreen() {
             keyboardShouldPersistTaps="handled"
             scrollEnabled={!!messages.length}
             ListHeaderComponent={
-              isStreaming && messages[0]?.role === "assistant" && !messages[0]?.content ? (
+              (isStreaming || isSpeaking) && messages[0]?.role === "assistant" ? (
                 <View style={styles.orbMini}>
                   <Orb state={orbState} size={28} />
+                  {orbLabel && (
+                    <Text style={[styles.miniLabel, { color: colors.mutedForeground }]}>{orbLabel}</Text>
+                  )}
                 </View>
               ) : null
             }
@@ -184,6 +220,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  headerRight: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
   logo: {
     fontSize: 18,
     fontWeight: "700",
@@ -208,6 +248,12 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
     fontFamily: "Inter_400Regular",
+  },
+  orbLabel: {
+    fontSize: 16,
+    fontWeight: "600",
+    letterSpacing: 1,
+    fontFamily: "Inter_600SemiBold",
   },
   routerBadge: {
     flexDirection: "row",
@@ -236,7 +282,12 @@ const styles = StyleSheet.create({
   },
   orbMini: {
     alignItems: "center",
+    gap: 6,
     marginBottom: 8,
+  },
+  miniLabel: {
+    fontSize: 11,
+    fontFamily: "Inter_400Regular",
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
