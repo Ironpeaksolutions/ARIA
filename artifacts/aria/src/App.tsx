@@ -15,7 +15,7 @@ const queryClient = new QueryClient();
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 const clerkPubKey = publishableKeyFromHost(
-  window.location.host,
+  window.location.hostname,
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
 );
 

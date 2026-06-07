@@ -9,75 +9,66 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { useSignIn } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
 
 export default function SignInScreen() {
-  const { signIn, setActive, isLoaded } = useSignIn();
+  const { signIn, errors, fetchStatus } = useSignIn();
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
-  const [pendingVerification, setPendingVerification] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+
+  const loading = fetchStatus === "fetching";
 
   const handleSignIn = async () => {
-    if (!isLoaded || !email || !password) return;
-    setError("");
-    setLoading(true);
-    try {
-      const result = await signIn.create({
-        identifier: email,
-        password,
+    if (!email || !password || loading) return;
+    const { error } = await signIn.password({ emailAddress: email, password });
+    if (error) return;
+
+    if (signIn.status === "complete") {
+      await signIn.finalize({
+        navigate: ({ decorateUrl }) => {
+          const url = decorateUrl("/");
+          if (url.startsWith("http")) {
+            if (typeof window !== "undefined") window.location.href = url;
+          } else {
+            router.replace(url as any);
+          }
+        },
       });
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-      } else if (result.status === "needs_second_factor") {
-        await signIn.prepareSecondFactor({ strategy: "email_code" });
-        setPendingVerification(true);
-      } else {
-        setError("Sign in could not be completed. Please try again.");
-      }
-    } catch (err: any) {
-      setError(err.errors?.[0]?.message ?? err.message ?? "Sign in failed");
-    } finally {
-      setLoading(false);
+    } else if (signIn.status === "needs_client_trust") {
+      await signIn.mfa.sendEmailCode();
     }
   };
 
   const handleVerify = async () => {
-    if (!isLoaded || !code) return;
-    setError("");
-    setLoading(true);
-    try {
-      const result = await signIn.attemptSecondFactor({
-        strategy: "email_code",
-        code,
+    if (!code || loading) return;
+    await signIn.mfa.verifyEmailCode({ code });
+
+    if (signIn.status === "complete") {
+      await signIn.finalize({
+        navigate: ({ decorateUrl }) => {
+          const url = decorateUrl("/");
+          if (url.startsWith("http")) {
+            if (typeof window !== "undefined") window.location.href = url;
+          } else {
+            router.replace(url as any);
+          }
+        },
       });
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-      } else {
-        setError("Verification failed. Please try again.");
-      }
-    } catch (err: any) {
-      setError(err.errors?.[0]?.message ?? err.message ?? "Verification failed");
-    } finally {
-      setLoading(false);
     }
   };
 
-  const handleResend = async () => {
-    if (!isLoaded) return;
-    try {
-      await signIn.prepareSecondFactor({ strategy: "email_code" });
-    } catch (err: any) {
-      setError(err.errors?.[0]?.message ?? "Failed to resend code");
-    }
-  };
+  const errorMsg =
+    errors?.fields?.identifier?.message ||
+    errors?.fields?.password?.message ||
+    errors?.fields?.code?.message ||
+    null;
 
-  if (pendingVerification) {
+  if (signIn.status === "needs_client_trust") {
     return (
       <View style={styles.root}>
         <KeyboardAvoidingView
@@ -86,9 +77,7 @@ export default function SignInScreen() {
         >
           <View style={styles.orb} />
           <Text style={styles.title}>Check your email</Text>
-          <Text style={styles.subtitle}>
-            We sent a verification code to {email}
-          </Text>
+          <Text style={styles.subtitle}>We sent a verification code to {email}</Text>
           <TextInput
             style={styles.input}
             value={code}
@@ -98,20 +87,23 @@ export default function SignInScreen() {
             keyboardType="numeric"
             autoFocus
           />
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {errorMsg ? <Text style={styles.error}>{errorMsg}</Text> : null}
           <Pressable
             style={[styles.btn, (!code || loading) && styles.btnDisabled]}
             onPress={handleVerify}
             disabled={!code || loading}
           >
             {loading ? (
-              <ActivityIndicator color="#0a0f14" />
+              <ActivityIndicator color="#050c11" />
             ) : (
               <Text style={styles.btnText}>Verify</Text>
             )}
           </Pressable>
-          <Pressable onPress={handleResend}>
+          <Pressable onPress={() => signIn.mfa.sendEmailCode()}>
             <Text style={styles.link}>Resend code</Text>
+          </Pressable>
+          <Pressable onPress={() => signIn.reset()}>
+            <Text style={[styles.link, { color: "#4a7a8a" }]}>Start over</Text>
           </Pressable>
         </KeyboardAvoidingView>
       </View>
@@ -160,18 +152,15 @@ export default function SignInScreen() {
           </Pressable>
         </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {errorMsg ? <Text style={styles.error}>{errorMsg}</Text> : null}
 
         <Pressable
-          style={[
-            styles.btn,
-            (!email || !password || loading) && styles.btnDisabled,
-          ]}
+          style={[styles.btn, (!email || !password || loading) && styles.btnDisabled]}
           onPress={handleSignIn}
           disabled={!email || !password || loading}
         >
           {loading ? (
-            <ActivityIndicator color="#0a0f14" />
+            <ActivityIndicator color="#050c11" />
           ) : (
             <Text style={styles.btnText}>Sign in</Text>
           )}
@@ -183,8 +172,6 @@ export default function SignInScreen() {
             <Text style={styles.link}>Create one</Text>
           </Link>
         </View>
-
-        <View nativeID="clerk-captcha" />
       </KeyboardAvoidingView>
     </View>
   );

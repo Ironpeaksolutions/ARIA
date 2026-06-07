@@ -9,63 +9,60 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Link } from "expo-router";
-import { useSignUp } from "@clerk/expo";
+import { Link, useRouter } from "expo-router";
+import { useAuth, useSignUp } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
 
 export default function SignUpScreen() {
-  const { signUp, setActive, isLoaded } = useSignUp();
+  const { signUp, errors, fetchStatus } = useSignUp();
+  const { isSignedIn } = useAuth();
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
-  const [pendingVerification, setPendingVerification] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+
+  const loading = fetchStatus === "fetching";
 
   const handleSignUp = async () => {
-    if (!isLoaded || !email || !password) return;
-    setError("");
-    setLoading(true);
-    try {
-      await signUp.create({ emailAddress: email, password });
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
-      setPendingVerification(true);
-    } catch (err: any) {
-      setError(err.errors?.[0]?.message ?? err.message ?? "Sign up failed");
-    } finally {
-      setLoading(false);
-    }
+    if (!email || !password || loading) return;
+    const { error } = await signUp.password({ emailAddress: email, password });
+    if (error) return;
+    await signUp.verifications.sendEmailCode();
   };
 
   const handleVerify = async () => {
-    if (!isLoaded || !code) return;
-    setError("");
-    setLoading(true);
-    try {
-      const result = await signUp.attemptEmailAddressVerification({ code });
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-      } else {
-        setError("Verification incomplete. Please try again.");
-      }
-    } catch (err: any) {
-      setError(err.errors?.[0]?.message ?? err.message ?? "Verification failed");
-    } finally {
-      setLoading(false);
+    if (!code || loading) return;
+    await signUp.verifications.verifyEmailCode({ code });
+    if (signUp.status === "complete") {
+      await signUp.finalize({
+        navigate: ({ decorateUrl }) => {
+          const url = decorateUrl("/");
+          if (url.startsWith("http")) {
+            if (typeof window !== "undefined") window.location.href = url;
+          } else {
+            router.replace(url as any);
+          }
+        },
+      });
     }
   };
 
-  const handleResend = async () => {
-    if (!isLoaded) return;
-    try {
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
-    } catch (err: any) {
-      setError(err.errors?.[0]?.message ?? "Failed to resend code");
-    }
-  };
+  const errorMsg =
+    errors?.fields?.emailAddress?.message ||
+    errors?.fields?.password?.message ||
+    errors?.fields?.code?.message ||
+    null;
 
-  if (pendingVerification) {
+  if (signUp.status === "complete" || isSignedIn) {
+    return null;
+  }
+
+  if (
+    signUp.status === "missing_requirements" &&
+    signUp.unverifiedFields?.includes("email_address") &&
+    signUp.missingFields?.length === 0
+  ) {
     return (
       <View style={styles.root}>
         <KeyboardAvoidingView
@@ -84,19 +81,19 @@ export default function SignUpScreen() {
             keyboardType="numeric"
             autoFocus
           />
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {errorMsg ? <Text style={styles.error}>{errorMsg}</Text> : null}
           <Pressable
             style={[styles.btn, (!code || loading) && styles.btnDisabled]}
             onPress={handleVerify}
             disabled={!code || loading}
           >
             {loading ? (
-              <ActivityIndicator color="#0a0f14" />
+              <ActivityIndicator color="#050c11" />
             ) : (
               <Text style={styles.btnText}>Verify & finish</Text>
             )}
           </Pressable>
-          <Pressable onPress={handleResend}>
+          <Pressable onPress={() => signUp.verifications.sendEmailCode()}>
             <Text style={styles.link}>Resend code</Text>
           </Pressable>
         </KeyboardAvoidingView>
@@ -146,7 +143,7 @@ export default function SignUpScreen() {
           </Pressable>
         </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {errorMsg ? <Text style={styles.error}>{errorMsg}</Text> : null}
 
         <Pressable
           style={[
@@ -157,7 +154,7 @@ export default function SignUpScreen() {
           disabled={!email || !password || loading}
         >
           {loading ? (
-            <ActivityIndicator color="#0a0f14" />
+            <ActivityIndicator color="#050c11" />
           ) : (
             <Text style={styles.btnText}>Create account</Text>
           )}
