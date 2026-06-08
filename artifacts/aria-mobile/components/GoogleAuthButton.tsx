@@ -9,6 +9,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  View,
 } from "react-native";
 import { AntDesign } from "@expo/vector-icons";
 
@@ -29,9 +30,11 @@ export function GoogleAuthButton() {
   const { startSSOFlow } = useSSO();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const onPress = useCallback(async () => {
     if (loading) return;
+    setError(null);
     setLoading(true);
     try {
       const { createdSessionId, setActive } = await startSSOFlow({
@@ -55,33 +58,45 @@ export function GoogleAuthButton() {
             }
           },
         });
+      } else {
+        setError("Couldn't complete Google sign-in. Please try again.");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(JSON.stringify(err, null, 2));
+      const message =
+        err?.errors?.[0]?.longMessage ||
+        err?.errors?.[0]?.message ||
+        "Google sign-in failed. Please try again.";
+      setError(message);
     } finally {
       setLoading(false);
     }
   }, [loading, startSSOFlow, router]);
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
-      onPress={onPress}
-      disabled={loading}
-    >
-      {loading ? (
-        <ActivityIndicator color="#e2e8f0" />
-      ) : (
-        <>
-          <AntDesign name="google" size={18} color="#e2e8f0" />
-          <Text style={styles.btnText}>Continue with Google</Text>
-        </>
-      )}
-    </Pressable>
+    <View style={styles.wrap}>
+      <Pressable
+        style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+        onPress={onPress}
+        disabled={loading}
+      >
+        {loading ? (
+          <ActivityIndicator color="#e2e8f0" />
+        ) : (
+          <>
+            <AntDesign name="google" size={18} color="#e2e8f0" />
+            <Text style={styles.btnText}>Continue with Google</Text>
+          </>
+        )}
+      </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrap: { width: "100%", gap: 8 },
+  error: { color: "#f87171", fontSize: 13, textAlign: "center" },
   btn: {
     width: "100%",
     height: 50,
