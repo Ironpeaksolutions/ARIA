@@ -47,3 +47,9 @@ Sign-in:
 - `useSignIn()` returns `{ signIn, errors, fetchStatus }` — no `isLoaded` or `setActive`
 
 **Why:** Clerk Core v3 has breaking changes from v2. Using v2 methods (`create()`, `prepareEmailAddressVerification()`, `setActive()`) causes runtime errors with the current `@clerk/expo` package.
+
+---
+
+**Google OAuth (SSO) in Expo — `useSSO()`, not signIn/signUp.** Single button handles both sign-in AND sign-up. Use `const { startSSOFlow } = useSSO()` → `await startSSOFlow({ strategy: 'oauth_google', redirectUrl: AuthSession.makeRedirectUri() })` → if `createdSessionId`, call `setActive({ session, navigate })`. Requires `WebBrowser.maybeCompleteAuthSession()` at module top and an Android warm-up effect. Packages already present: `expo-web-browser`, `expo-auth-session`. App scheme set in app.json.
+
+**Why:** OAuth avoids the email-verification step entirely (Replit-managed Clerk enforces email verification on email/password sign-up with no toggle to disable). Works in dev with ZERO Google setup (Replit shared OAuth creds) and in PRODUCTION too (Replit-managed prod OAuth creds) — only difference is the consent screen shows Replit branding unless custom Google OAuth creds are added in the Auth pane.

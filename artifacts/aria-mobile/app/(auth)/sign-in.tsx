@@ -12,6 +12,7 @@ import {
 import { Link, useRouter } from "expo-router";
 import { useSignIn } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
+import { GoogleAuthButton } from "@/components/GoogleAuthButton";
 
 export default function SignInScreen() {
   const { signIn, errors, fetchStatus } = useSignIn();
@@ -120,6 +121,13 @@ export default function SignInScreen() {
         <Text style={styles.title}>Welcome back</Text>
         <Text style={styles.subtitle}>Sign in to ARIA</Text>
 
+        <GoogleAuthButton />
+        <View style={styles.dividerRow}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>or</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
         <TextInput
           style={styles.input}
           value={email}
@@ -204,6 +212,14 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   subtitle: { fontSize: 14, color: "#4a7a8a", marginBottom: 8 },
+  dividerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    gap: 12,
+  },
+  dividerLine: { flex: 1, height: 1, backgroundColor: "#1a3a4a" },
+  dividerText: { color: "#4a7a8a", fontSize: 13 },
   input: {
     width: "100%",
     height: 50,
