@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
-import { Orb } from "@/components/orb";
+import { AriaAvatar } from "@/components/avatar";
+import { AvatarDesigner } from "@/components/avatar-designer";
+import { loadAvatarConfig, saveAvatarConfig, DEFAULT_AVATAR_CONFIG, type AvatarConfig } from "@/lib/avatar";
 import { useVoiceRecorder, useVoiceStream } from "@workspace/integrations-openai-ai-react";
 import {
   useListOpenaiConversations,
@@ -11,7 +13,7 @@ import {
   useWebSearch,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard } from "lucide-react";
+import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,8 @@ export default function Home() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [memoriesOpen, setMemoriesOpen] = useState(false);
+  const [designerOpen, setDesignerOpen] = useState(false);
+  const [avatarConfig, setAvatarConfig] = useState<AvatarConfig>(DEFAULT_AVATAR_CONFIG);
   const [transcripts, setTranscripts] = useState<{ role: string; content: string; id: string }[]>([]);
 
   // Real-time voice state
@@ -72,6 +76,16 @@ export default function Home() {
     },
   });
   const isVoiceActive = stream.playbackState === "playing";
+
+  // Load the user's saved avatar design.
+  useEffect(() => {
+    setAvatarConfig(loadAvatarConfig());
+  }, []);
+
+  const handleSaveAvatar = (config: AvatarConfig) => {
+    setAvatarConfig(config);
+    saveAvatarConfig(config);
+  };
 
   // Auto-create initial conversation if none exists
   useEffect(() => {
@@ -317,6 +331,15 @@ export default function Home() {
             <Button
               variant="ghost"
               size="icon"
+              onClick={() => setDesignerOpen(true)}
+              className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+              title="Design ARIA"
+            >
+              <Smile className="w-5 h-5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => setMemoriesOpen(true)}
               className="text-muted-foreground hover:text-primary hover:bg-primary/10"
               title="Memory"
@@ -326,9 +349,18 @@ export default function Home() {
           </div>
         </header>
 
-        {/* Central Orb Area */}
+        {/* Central Avatar Area */}
         <div className="flex-1 flex items-center justify-center relative">
-          <Orb state={ariaState} />
+          <button
+            onClick={() => setDesignerOpen(true)}
+            title="Design ARIA's look"
+            className="group relative rounded-full focus:outline-none"
+          >
+            <AriaAvatar state={ariaState} config={avatarConfig} />
+            <span className="absolute bottom-2 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity text-[10px] font-mono uppercase tracking-widest text-primary/80 bg-card/80 backdrop-blur px-2 py-1 rounded-full border border-primary/20 flex items-center gap-1">
+              <Smile className="w-3 h-3" /> Customize
+            </span>
+          </button>
         </div>
 
         {/* Transcript Area */}
@@ -481,6 +513,12 @@ export default function Home() {
         </div>
       </div>
       <MemoriesPanel open={memoriesOpen} onClose={() => setMemoriesOpen(false)} />
+      <AvatarDesigner
+        open={designerOpen}
+        config={avatarConfig}
+        onClose={() => setDesignerOpen(false)}
+        onSave={handleSaveAvatar}
+      />
     </div>
   );
 }

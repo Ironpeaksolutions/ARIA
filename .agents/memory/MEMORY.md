@@ -3,3 +3,4 @@
 - [Clerk web hostname fix](clerk-web-hostname.md) — publishableKeyFromHost needs window.location.hostname not .host (port breaks key derivation)
 - [Clerk web base path](clerk-web-base-path.md) — Clerk path-routing URLs must be prefixed with import.meta.env.BASE_URL or sign-up/sign-in nav 404s to NotFound; also Expo href "/(home)" not "/(home)/"
 - [ARIA one mind](aria-one-mind.md) — 3 LLMs consulted in parallel then synthesized into one ARIA voice; no model picker; conversations in shared tables; voice stays OpenAI-only
+- [ARIA avatar](aria-avatar.md) — home face is a customizable DiceBear avatar; MUST pin @dicebear/core AND collection to ^9 (v10 dropped createAvatar)

@@ -77,6 +77,8 @@
   },
   "dependencies": {
     "@clerk/react": "^6.7.3",
-    "@clerk/themes": "^2.4.57"
+    "@clerk/themes": "^2.4.57",
+    "@dicebear/collection": "^9.4.2",
+    "@dicebear/core": "^9.4.2"
   }
 }
