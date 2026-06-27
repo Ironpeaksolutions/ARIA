@@ -53,7 +53,7 @@ export function AvatarDesigner({ open, config, onClose, onSave }: AvatarDesigner
           {/* Live preview */}
           <div className="flex flex-col items-center gap-4">
             <div className="w-44 h-44 rounded-full overflow-hidden border-2 border-primary/40 bg-background shadow-[0_0_35px_rgba(0,200,255,0.35)]">
-              <img src={selected.url} alt={selected.label} className="w-full h-full object-cover" draggable={false} />
+              <img src={selected.url} alt={selected.label} className="w-full h-full object-cover" style={{ objectPosition: selected.objectPosition ?? "center" }} draggable={false} />
             </div>
             <div className="font-mono text-xs uppercase tracking-[0.2em] text-primary/80">{selected.label}</div>
           </div>
@@ -74,7 +74,7 @@ export function AvatarDesigner({ open, config, onClose, onSave }: AvatarDesigner
                   )}
                 >
                   <div className="w-full aspect-square rounded-md overflow-hidden bg-background">
-                    <img src={face.url} alt={face.label} className="w-full h-full object-cover" draggable={false} />
+                    <img src={face.url} alt={face.label} className="w-full h-full object-cover" style={{ objectPosition: face.objectPosition ?? "center" }} draggable={false} />
                   </div>
                   <span className="block mt-1 text-[9px] text-center text-muted-foreground truncate">{face.label}</span>
                   {draft.faceId === face.id && (

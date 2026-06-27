@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
-import { getFaceUrl, type AvatarConfig } from "@/lib/avatar";
+import { getFace, DEFAULT_MOUTH, type AvatarConfig } from "@/lib/avatar";
 
 interface AvatarProps {
   state: "idle" | "listening" | "processing" | "speaking";
@@ -8,7 +8,9 @@ interface AvatarProps {
 }
 
 export function AriaAvatar({ state, config }: AvatarProps) {
-  const url = useMemo(() => getFaceUrl(config), [config]);
+  const face = useMemo(() => getFace(config), [config]);
+  const url = face.url;
+  const mouth = face.mouth ?? DEFAULT_MOUTH;
 
   return (
     <div className="relative flex items-center justify-center w-64 h-64">
@@ -55,7 +57,32 @@ export function AriaAvatar({ state, config }: AvatarProps) {
           state === "speaking" && "scale-105"
         )}
       >
-        <img src={url} alt="ARIA" className="w-full h-full object-cover" draggable={false} />
+        <img
+          src={url}
+          alt="ARIA"
+          className="w-full h-full object-cover"
+          style={{ objectPosition: face.objectPosition ?? "center" }}
+          draggable={false}
+        />
+
+        {/* Animated mouth overlay — only while speaking */}
+        <div
+          className={cn(
+            "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 transition-opacity duration-200",
+            state === "speaking" ? "opacity-100" : "opacity-0"
+          )}
+          style={{ left: mouth.left, top: mouth.top, width: mouth.width, height: mouth.height }}
+        >
+          <div
+            className={cn(
+              "w-full h-full origin-center rounded-[50%] bg-[#3a1417]/80 shadow-[inset_0_-2px_3px_rgba(0,0,0,0.5)]",
+              state === "speaking" && "mouth-talk"
+            )}
+          >
+            {/* teeth highlight */}
+            <div className="absolute inset-x-1 top-0 h-1/3 rounded-[50%] bg-white/70" />
+          </div>
+        </div>
       </div>
     </div>
   );

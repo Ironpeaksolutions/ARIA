@@ -97,3 +97,17 @@
 .orb-listen { animation: orb-pulse-listen 1.5s ease-in-out infinite; }
 .orb-process { animation: orb-spin-morph 3s linear infinite; }
 .orb-speak { animation: orb-pulse-speak 0.5s ease-in-out infinite; }
+
+/* Irregular open/close to mimic talking lips */
+@keyframes mouth-talk {
+  0%   { transform: scaleY(0.18); }
+  12%  { transform: scaleY(0.85); }
+  24%  { transform: scaleY(0.32); }
+  38%  { transform: scaleY(1);    }
+  50%  { transform: scaleY(0.25); }
+  63%  { transform: scaleY(0.7);  }
+  76%  { transform: scaleY(0.2);  }
+  88%  { transform: scaleY(0.6);  }
+  100% { transform: scaleY(0.18); }
+}
+.mouth-talk { animation: mouth-talk 0.42s ease-in-out infinite; }
