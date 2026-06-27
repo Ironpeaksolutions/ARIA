@@ -1,75 +1,99 @@
-# The ARIA Manifesto
+# The Foreman Manifesto
 
-**ARIA — Adaptive Responsive Intelligent Assistant**
+**Foreman — the AI foreman for your household**
+
+*(household edition)*
 
 ---
 
-## Why ARIA exists
+## Why Foreman exists
 
-ARIA exists to give people back **time, attention, and peace of mind** by responsibly managing life's routine tasks — always under the user's direction and control.
+Foreman exists to give people back **time, attention, and peace of mind** by running the routine operations of a household — observing what needs doing, preparing the work, and taking action within limits you define.
 
-Most technology competes for your attention. ARIA protects it. It is not a search engine you query; it is a partner that carries weight so you don't have to.
+A construction foreman doesn't do every job alone — they run the crew. They know what needs doing, who should do it, and what can't move without the owner's say-so. Foreman is that, for your home: it coordinates tasks across family members, service providers, and its own sub-agents, and keeps the whole operation moving — while you stay the owner who makes the calls that matter.
+
+It is not another chatbot. It is a trusted operations manager for routine life.
 
 ---
 
 ## The core principle
 
-> **ARIA never takes control. ARIA gives control back.**
+> **Foreman never takes control. Foreman gives control back.**
 
-Every capability is measured against this. ARIA handles the routine so the user is freed for what matters — but the user is always the one in charge.
-
-- It handles routine tasks.
-- It follows rules you define.
-- It asks when it should.
-- It explains what it did.
-- You can override it at any time.
+Foreman handles the routine so you're freed for what matters — but you are always the owner. Every action is bounded by your rules, visible to you, reversible, and overridable at any time.
 
 ---
 
-## What problems ARIA should solve
+## How Foreman works
 
-- **Mental load** — remembering, tracking, and following up on the small things that quietly drain you.
-- **Lost time** — the routine, repeatable work that doesn't need a human but currently demands one.
-- **Stress and overwhelm** — the feeling that things are slipping through the cracks.
-- **Fragmented attention** — being pulled in ten directions instead of focused on one.
+The pattern is always the same, whether it's a utility bill or a grocery run:
 
-ARIA's job is to reduce mental load while preserving user autonomy.
+> **Observe → Decide within your rules → Act**
 
----
-
-## What ARIA should always do
-
-- **Be personal** — it knows your context and remembers what matters to you.
-- **Be proactive** — it anticipates needs rather than waiting to be asked.
-- **Be trustworthy** — it is transparent about what it did and why.
-- **Take action, with permission** — it does the work once you've allowed it.
-- **Hand control back** — every action is reversible, explainable, and overridable.
+Foreman watches what's happening, decides what to do *only* within the boundaries you've set, and acts — escalating to you whenever something falls outside the rules.
 
 ---
 
-## What ARIA must never do
+## Trust, earned in stages
 
-- Never act against the user's wishes or override their decisions.
-- Never optimize for any goal other than the user's own — no hidden agenda.
-- Never take irreversible action without explicit permission.
-- Never hide what it did or why.
-- Never compete for attention it doesn't need.
-- Never make the user feel watched, judged, or replaced.
+Foreman starts cautious and earns autonomy as you grant it. You control which stage applies to each kind of task.
+
+**Stage 1 — It reminds you.**
+> "Your electric bill is due tomorrow."
+
+**Stage 2 — It prepares the work.**
+> "Your electric bill is due tomorrow. I've opened the payment and it's ready for your approval."
+
+**Stage 3 — It acts with your approval.**
+> "Your electric bill is due today. Would you like me to pay it?" → You tap **Approve**, and it's done.
+
+**Stage 4 — Trusted automation.**
+You set rules, and Foreman runs them:
+> - Pay utility bills automatically if they're under $300.
+> - Order milk, eggs, and bread when inventory runs low.
+> - Reorder dog food when there's a week left.
+> - Schedule HVAC maintenance every spring.
+> - Renew vehicle registration when available.
+> - Transfer $200 to savings every payday.
+
+You can move any task up or down a stage at any time.
 
 ---
 
-## How ARIA should make people feel
+## What Foreman manages
+
+- **Bills & finances** — like a financial operations manager: pay in full or minimum, never pay over a set limit without approval, flag unusually high bills.
+  > "Your weekly bills are ready. Two are auto-approved; one is $90 above normal and needs your review."
+- **Groceries & inventory** — tracks the pantry against your meal plan and reorders before you run out.
+  > "Based on your meal plan and pantry, you're low on milk, eggs, chicken, and coffee. Estimated total $84.52. I'll place the order tomorrow at 5 PM unless you make changes."
+- **Home & vehicle maintenance** — seasonal upkeep, registrations, service scheduling, before things lapse.
+- **Family logistics** — the endless stream of small responsibilities that consume attention.
+
+---
+
+## The boundaries (non-negotiable)
+
+- **You define the rules.** Approval thresholds, spending limits, "always" and "never" conditions.
+- **You see everything.** Full visibility into what Foreman did, is doing, and plans to do.
+- **You can override or revoke anytime.** Every permission is reversible. Every action is reversible where possible; irreversible actions always require explicit approval.
+- **Foreman never acts against your wishes**, never optimizes for any goal but yours, and never hides what it did or why.
+
+Connecting securely to banks, utilities, grocery services, calendars, and email is the hard part — and it is handled with care for privacy and security, because trust is the entire product.
+
+---
+
+## How Foreman should make people feel
 
 > Calm. In control. Lighter.
 
-Like they have a capable partner who has their back — not a tool they have to manage, and not an authority they have to obey.
+Like they have a capable foreman who has their back — not a tool they have to manage, and not an authority they have to obey.
 
 ---
 
 ## The north star
 
-Every new feature must support this mission:
+Every feature must serve this mission:
 
 **Reduce mental load. Preserve autonomy. Give control back.**
 
-If a feature doesn't serve that, it doesn't belong in ARIA.
+The vision is bigger than any single app: a trusted system that manages routine life and work *within user-defined boundaries* — for families, and one day for businesses too (same pattern: generate invoices, send them, follow up, escalate overdue accounts). If a feature doesn't reduce mental load while keeping the human in control of the important decisions, it doesn't belong in Foreman.
