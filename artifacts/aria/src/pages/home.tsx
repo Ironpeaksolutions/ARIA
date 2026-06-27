@@ -26,7 +26,8 @@ import {
   useWebSearch
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain } from "lucide-react";
+import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard } from "lucide-react";
+import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { MemoriesPanel } from "@/components/memories-panel";
@@ -351,6 +352,16 @@ export default function Home() {
               {ariaState === "processing" && "THINKING..."}
               {ariaState === "speaking" && "SPEAKING"}
             </div>
+            <Link href="/dashboard">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+                title="Command Center"
+              >
+                <LayoutDashboard className="w-5 h-5" />
+              </Button>
+            </Link>
             <Button
               variant="ghost"
               size="icon"

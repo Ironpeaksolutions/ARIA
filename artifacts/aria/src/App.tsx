@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useEffect } from "react";
 import Home from "@/pages/home";
+import Dashboard from "@/pages/dashboard";
 import SignInPage from "@/pages/sign-in";
 import SignUpPage from "@/pages/sign-up";
 import NotFound from "@/pages/not-found";
@@ -65,7 +66,7 @@ const APPEARANCE = {
   },
 };
 
-function ProtectedHome() {
+function Protected({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded } = useAuth();
   const [, navigate] = useLocation();
 
@@ -76,13 +77,22 @@ function ProtectedHome() {
   }, [isLoaded, isSignedIn, navigate]);
 
   if (!isLoaded || !isSignedIn) return null;
-  return <Home />;
+  return <>{children}</>;
 }
 
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={ProtectedHome} />
+      <Route path="/">
+        <Protected>
+          <Home />
+        </Protected>
+      </Route>
+      <Route path="/dashboard">
+        <Protected>
+          <Dashboard />
+        </Protected>
+      </Route>
       <Route path="/sign-in" component={SignInPage} />
       <Route path="/sign-up" component={SignUpPage} />
       <Route component={NotFound} />
