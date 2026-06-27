@@ -1,8 +1,13 @@
 uploads = []
-outputs = []
 
 [[generated]]
 id = "O1p-rK-fpx4iJcAuap6Ca"
 uri = "file://artifacts/aria-mobile/assets/images/icon.png"
 type = "image"
 title = "generated_image"
+
+[[outputs]]
+id = "Jo4Q8nxpjJLLrGYYd1kgu"
+uri = "file://ARIA_MANIFESTO.md"
+type = "text"
+title = "The ARIA Manifesto"
