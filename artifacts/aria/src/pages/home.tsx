@@ -13,7 +13,7 @@ import {
   useWebSearch,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile } from "lucide-react";
+import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile, ImagePlus } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,9 @@ export default function Home() {
   const [memoriesOpen, setMemoriesOpen] = useState(false);
   const [designerOpen, setDesignerOpen] = useState(false);
   const [avatarConfig, setAvatarConfig] = useState<AvatarConfig>(DEFAULT_AVATAR_CONFIG);
-  const [transcripts, setTranscripts] = useState<{ role: string; content: string; id: string }[]>([]);
+  const [transcripts, setTranscripts] = useState<
+    { role: string; content: string; id: string; imageUrl?: string | null }[]
+  >([]);
 
   // Real-time voice state
   const [ariaState, setAriaState] = useState<AriaState>("idle");
@@ -40,6 +42,12 @@ export default function Home() {
   const [textInput, setTextInput] = useState("");
   const [isStreamingText, setIsStreamingText] = useState(false);
   const [streamedTextResponse, setStreamedTextResponse] = useState("");
+  const [isSpeakingText, setIsSpeakingText] = useState(false);
+
+  // Image-edit state
+  const [attachedImage, setAttachedImage] = useState<{ dataUrl: string; mime: string } | null>(null);
+  const [isEditingImage, setIsEditingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Search state
   const [searchOpen, setSearchOpen] = useState(false);
@@ -119,6 +127,7 @@ export default function Home() {
           id: m.id.toString(),
           role: m.role,
           content: m.content,
+          imageUrl: m.imageUrl,
         }))
       );
     }
@@ -126,18 +135,18 @@ export default function Home() {
 
   // Reset state when streaming completes
   useEffect(() => {
-    if (!isVoiceActive && ariaState === "speaking" && !isStreamingText) {
+    if (!isVoiceActive && ariaState === "speaking" && !isStreamingText && !isSpeakingText) {
       setAriaState("idle");
       setTempTranscript("");
       if (activeConversationId) {
         queryClient.invalidateQueries({ queryKey: getGetOpenaiConversationQueryKey(activeConversationId) });
       }
     }
-  }, [isVoiceActive, ariaState, activeConversationId, queryClient, isStreamingText]);
+  }, [isVoiceActive, ariaState, activeConversationId, queryClient, isStreamingText, isSpeakingText]);
 
   // Handle push-to-talk
   const handlePointerDown = async () => {
-    if (!activeConversationId) return;
+    if (!activeConversationId || ariaState !== "idle" || isSpeakingText) return;
     setIsPressing(true);
     setAriaState("listening");
     // Unlock audio playback inside this trusted gesture so ARIA can speak
@@ -190,6 +199,8 @@ export default function Home() {
 
     const message = textInput;
     setTextInput("");
+    // Unlock audio playback within this user gesture so ARIA can speak the reply.
+    void stream.prepareAudio();
     setAriaState("processing");
     setIsStreamingText(true);
     setStreamedTextResponse("");
@@ -198,6 +209,7 @@ export default function Home() {
     const optimisticId = Date.now().toString();
     setTranscripts((prev) => [...prev, { role: "user", content: message, id: optimisticId }]);
 
+    let assistantText = "";
     try {
       const res = await fetch(`/api/aria/conversations/${activeConversationId}/messages`, {
         method: "POST",
@@ -224,9 +236,9 @@ export default function Home() {
           if (!line.startsWith("data: ")) continue;
           try {
             const parsed = JSON.parse(line.slice(6));
-            if (parsed.content) setStreamedTextResponse((prev) => prev + parsed.content);
-            if (parsed.done) {
-              /* finalize */
+            if (parsed.content) {
+              assistantText += parsed.content;
+              setStreamedTextResponse((prev) => prev + parsed.content);
             }
           } catch {}
         }
@@ -235,9 +247,81 @@ export default function Home() {
       console.error("Text stream error:", e);
     } finally {
       setIsStreamingText(false);
-      setAriaState("idle");
       setStreamedTextResponse("");
       queryClient.invalidateQueries({ queryKey: getGetOpenaiConversationQueryKey(activeConversationId) });
+    }
+
+    // Speak the reply aloud. The reset effect returns ARIA to idle once playback ends.
+    if (assistantText.trim()) {
+      setIsSpeakingText(true);
+      try {
+        await stream.streamSpeech(`/api/aria/conversations/${activeConversationId}/speak`, assistantText);
+      } catch (e) {
+        console.error("Speech error:", e);
+      } finally {
+        setIsSpeakingText(false);
+      }
+    } else {
+      setAriaState("idle");
+    }
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setAttachedImage({ dataUrl: reader.result as string, mime: file.type });
+    reader.readAsDataURL(file);
+  };
+
+  const sendImageEdit = async () => {
+    if (!attachedImage || !textInput.trim() || !activeConversationId || isEditingImage || ariaState !== "idle")
+      return;
+
+    const promptText = textInput;
+    const img = attachedImage;
+    setTextInput("");
+    setAttachedImage(null);
+    setIsEditingImage(true);
+    setAriaState("processing");
+
+    const optimisticId = Date.now().toString();
+    setTranscripts((prev) => [
+      ...prev,
+      { role: "user", content: promptText, id: optimisticId, imageUrl: img.dataUrl },
+    ]);
+
+    try {
+      const res = await fetch(`/api/aria/conversations/${activeConversationId}/image-edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: promptText, image: img.dataUrl }),
+      });
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      setTranscripts((prev) => [
+        ...prev,
+        { role: "assistant", content: "Here's the edited image.", id: `${optimisticId}-a`, imageUrl: data.imageUrl },
+      ]);
+    } catch (e) {
+      console.error("Image edit error:", e);
+      setTranscripts((prev) => [
+        ...prev,
+        { role: "assistant", content: "I couldn't edit that image. Please try again.", id: `${optimisticId}-err` },
+      ]);
+    } finally {
+      setIsEditingImage(false);
+      setAriaState("idle");
+      queryClient.invalidateQueries({ queryKey: getGetOpenaiConversationQueryKey(activeConversationId) });
+    }
+  };
+
+  const handleSend = () => {
+    if (attachedImage) {
+      void sendImageEdit();
+    } else {
+      void sendTextMessage();
     }
   };
 
@@ -358,7 +442,7 @@ export default function Home() {
         </header>
 
         {/* Central Avatar Area */}
-        <div className="flex-1 flex items-center justify-center relative">
+        <div className="flex-1 flex items-start justify-center relative pt-20 md:pt-24">
           <button
             onClick={() => setDesignerOpen(true)}
             title="Design ARIA's look"
@@ -418,7 +502,14 @@ export default function Home() {
                     : "bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light"
                 )}
               >
-                {msg.content}
+                {msg.content && <div>{msg.content}</div>}
+                {msg.imageUrl && (
+                  <img
+                    src={msg.imageUrl}
+                    alt="Shared with ARIA"
+                    className="mt-2 rounded-md max-w-full max-h-72 object-contain"
+                  />
+                )}
               </div>
             </div>
           ))}
@@ -428,6 +519,15 @@ export default function Home() {
               <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 font-mono">Aria</span>
               <div className="p-3 rounded-lg text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light animate-pulse">
                 {streamedTextResponse}
+              </div>
+            </div>
+          )}
+
+          {isEditingImage && (
+            <div className="max-w-2xl mx-auto flex flex-col items-start">
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 font-mono">Aria</span>
+              <div className="p-3 rounded-lg text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light animate-pulse">
+                Editing your image…
               </div>
             </div>
           )}
@@ -465,18 +565,51 @@ export default function Home() {
             </form>
           ) : (
             <div className="flex-1 flex relative group">
+              {attachedImage && (
+                <div className="absolute -top-24 left-2 flex items-center gap-2 bg-card border border-primary/30 rounded-lg p-1.5 shadow-lg">
+                  <img src={attachedImage.dataUrl} alt="To edit" className="w-16 h-16 object-cover rounded" />
+                  <button
+                    type="button"
+                    onClick={() => setAttachedImage(null)}
+                    className="text-muted-foreground hover:text-destructive p-1"
+                    title="Remove image"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleFileSelect}
+              />
               <input
                 type="text"
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") sendTextMessage();
+                  if (e.key === "Enter") handleSend();
                 }}
                 disabled={!activeConversationId || ariaState !== "idle"}
-                placeholder="Message ARIA..."
-                className="w-full bg-card/80 backdrop-blur border border-border rounded-full py-4 pl-6 pr-24 text-sm text-foreground focus:outline-none focus:border-primary/50 focus:bg-card transition-all shadow-lg disabled:opacity-50"
+                placeholder={attachedImage ? "Describe how to edit the image..." : "Message ARIA..."}
+                className="w-full bg-card/80 backdrop-blur border border-border rounded-full py-4 pl-6 pr-32 text-sm text-foreground focus:outline-none focus:border-primary/50 focus:bg-card transition-all shadow-lg disabled:opacity-50"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    "rounded-full w-8 h-8 text-muted-foreground hover:text-primary hover:bg-primary/10",
+                    attachedImage && "text-primary"
+                  )}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={ariaState !== "idle"}
+                  title="Attach an image to edit"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -490,7 +623,7 @@ export default function Home() {
                   variant="ghost"
                   size="icon"
                   className="rounded-full w-8 h-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
-                  onClick={sendTextMessage}
+                  onClick={handleSend}
                   disabled={!textInput.trim() || ariaState !== "idle"}
                 >
                   <Send className="w-4 h-4" />
@@ -505,13 +638,13 @@ export default function Home() {
               onPointerUp={handlePointerUp}
               onPointerLeave={handlePointerUp}
               onContextMenu={(e) => e.preventDefault()}
-              disabled={!activeConversationId || isVoiceActive || ariaState === "processing"}
+              disabled={!activeConversationId || (ariaState !== "idle" && ariaState !== "listening") || isSpeakingText}
               className={cn(
                 "w-16 h-16 md:w-20 md:h-20 rounded-full flex items-center justify-center transition-all duration-300 outline-none select-none touch-none",
                 isPressing
                   ? "bg-primary text-background scale-95 shadow-[0_0_30px_rgba(0,255,255,0.6)]"
                   : "bg-card text-primary border-2 border-primary/50 hover:border-primary hover:bg-primary/10 shadow-lg",
-                (!activeConversationId || ariaState === "processing" || isVoiceActive) &&
+                (!activeConversationId || (ariaState !== "idle" && ariaState !== "listening") || isSpeakingText) &&
                   "opacity-50 cursor-not-allowed grayscale"
               )}
             >

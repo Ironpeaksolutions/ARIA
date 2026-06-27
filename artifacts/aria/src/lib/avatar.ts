@@ -1,71 +1,39 @@
-import { createAvatar } from "@dicebear/core";
-import {
-  avataaars,
-  lorelei,
-  micah,
-  adventurer,
-  openPeeps,
-  personas,
-  notionists,
-  bigSmile,
-} from "@dicebear/collection";
+import novaUrl from "@/assets/avatars/nova.png";
+import atlasUrl from "@/assets/avatars/atlas.png";
+import echoUrl from "@/assets/avatars/echo.png";
+import lunaUrl from "@/assets/avatars/luna.png";
+import kaiUrl from "@/assets/avatars/kai.png";
+import orionUrl from "@/assets/avatars/orion.png";
 
 export interface AvatarConfig {
-  style: string;
-  seed: string;
-  backgroundColor: string; // hex without '#', or "transparent"
+  faceId: string;
 }
 
-interface StyleEntry {
+export interface AvatarFace {
+  id: string;
   label: string;
-  // DiceBear style modules have divergent option generics; `any` keeps the
-  // registry ergonomic without weakening the public AvatarConfig contract.
-  style: any;
+  url: string;
 }
 
-export const AVATAR_STYLES: Record<string, StyleEntry> = {
-  avataaars: { label: "Classic", style: avataaars },
-  lorelei: { label: "Lorelei", style: lorelei },
-  micah: { label: "Micah", style: micah },
-  adventurer: { label: "Adventurer", style: adventurer },
-  openPeeps: { label: "Sketch", style: openPeeps },
-  personas: { label: "Persona", style: personas },
-  notionists: { label: "Minimal", style: notionists },
-  bigSmile: { label: "Big Smile", style: bigSmile },
-};
-
-export const AVATAR_BACKGROUNDS: { label: string; value: string }[] = [
-  { label: "None", value: "transparent" },
-  { label: "Cyan", value: "0a3a44" },
-  { label: "Teal", value: "134e4a" },
-  { label: "Slate", value: "1e293b" },
-  { label: "Indigo", value: "312e81" },
-  { label: "Plum", value: "4a1d4f" },
+export const AVATAR_FACES: AvatarFace[] = [
+  { id: "nova", label: "Nova", url: novaUrl },
+  { id: "atlas", label: "Atlas", url: atlasUrl },
+  { id: "echo", label: "Echo", url: echoUrl },
+  { id: "luna", label: "Luna", url: lunaUrl },
+  { id: "kai", label: "Kai", url: kaiUrl },
+  { id: "orion", label: "Orion", url: orionUrl },
 ];
 
+const FACE_BY_ID = new Map(AVATAR_FACES.map((f) => [f.id, f]));
+
 export const DEFAULT_AVATAR_CONFIG: AvatarConfig = {
-  style: "avataaars",
-  seed: "Aria",
-  backgroundColor: "0a3a44",
+  faceId: "nova",
 };
 
 const STORAGE_KEY = "aria-avatar-config";
 
-const VALID_BACKGROUNDS = new Set(AVATAR_BACKGROUNDS.map((b) => b.value));
-
-export function buildAvatarSvg(config: AvatarConfig): string {
-  try {
-    const entry = AVATAR_STYLES[config.style] ?? AVATAR_STYLES.avataaars;
-    const options: Record<string, unknown> = { seed: config.seed || "Aria" };
-    if (config.backgroundColor && config.backgroundColor !== "transparent") {
-      options.backgroundColor = [config.backgroundColor];
-    }
-    return createAvatar(entry.style, options).toString();
-  } catch {
-    // Harden against any future library/API regression — fall back to a
-    // guaranteed-valid default rather than crashing the render tree.
-    return createAvatar(AVATAR_STYLES.avataaars.style, { seed: "Aria" }).toString();
-  }
+export function getFaceUrl(config: AvatarConfig): string {
+  return (FACE_BY_ID.get(config.faceId) ?? AVATAR_FACES[0]).url;
 }
 
 export function loadAvatarConfig(): AvatarConfig {
@@ -73,14 +41,12 @@ export function loadAvatarConfig(): AvatarConfig {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_AVATAR_CONFIG;
     const parsed = JSON.parse(raw) as Partial<AvatarConfig>;
-    return {
-      style: parsed.style && AVATAR_STYLES[parsed.style] ? parsed.style : DEFAULT_AVATAR_CONFIG.style,
-      seed: typeof parsed.seed === "string" && parsed.seed.length > 0 ? parsed.seed : DEFAULT_AVATAR_CONFIG.seed,
-      backgroundColor:
-        typeof parsed.backgroundColor === "string" && VALID_BACKGROUNDS.has(parsed.backgroundColor)
-          ? parsed.backgroundColor
-          : DEFAULT_AVATAR_CONFIG.backgroundColor,
-    };
+    // Migrate legacy DiceBear configs ({style, seed, backgroundColor}) — those
+    // have no valid faceId, so fall back to the default realistic face.
+    if (typeof parsed.faceId === "string" && FACE_BY_ID.has(parsed.faceId)) {
+      return { faceId: parsed.faceId };
+    }
+    return DEFAULT_AVATAR_CONFIG;
   } catch {
     return DEFAULT_AVATAR_CONFIG;
   }
@@ -92,8 +58,4 @@ export function saveAvatarConfig(config: AvatarConfig): void {
   } catch {
     // localStorage may be unavailable (private mode) — fail silently.
   }
-}
-
-export function randomSeed(): string {
-  return Math.random().toString(36).slice(2, 10);
 }

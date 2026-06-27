@@ -20,6 +20,8 @@ export interface OpenaiMessage {
   conversationId: number;
   role: string;
   content: string;
+  /** Optional image (data URL) attached to the message */
+  imageUrl?: string | null;
   createdAt: string;
 }
 

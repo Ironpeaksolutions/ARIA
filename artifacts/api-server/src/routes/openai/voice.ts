@@ -66,8 +66,11 @@ router.post("/conversations/:id/voice-messages", requireAuth, async (req, res) =
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
   } catch {
-    res.write(`data: ${JSON.stringify({ error: "Failed to process voice message" })}\n\n`);
-    res.end();
+    if (!res.writableEnded) {
+      if (!res.headersSent) res.setHeader("Content-Type", "text/event-stream");
+      res.write(`data: ${JSON.stringify({ type: "error", error: "Failed to process voice message" })}\n\n`);
+      res.end();
+    }
   }
 });
 

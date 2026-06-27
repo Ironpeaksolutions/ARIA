@@ -32,6 +32,29 @@ export async function generateImageBuffer(
   return Buffer.from(base64, "base64");
 }
 
+export async function editImageBuffer(
+  imageBuffer: Buffer,
+  prompt: string,
+  mimeType: string = "image/png"
+): Promise<Buffer> {
+  const ext =
+    mimeType.includes("jpeg") || mimeType.includes("jpg")
+      ? "jpg"
+      : mimeType.includes("webp")
+        ? "webp"
+        : "png";
+  const file = await toFile(imageBuffer, `image.${ext}`, { type: mimeType });
+
+  const response = await openai.images.edit({
+    model: "gpt-image-1",
+    image: file,
+    prompt,
+  });
+
+  const imageBase64 = (response.data as Array<{ b64_json?: string }>)[0]?.b64_json ?? "";
+  return Buffer.from(imageBase64, "base64");
+}
+
 export async function editImages(
   imageFiles: string[],
   prompt: string,

@@ -457,6 +457,10 @@ components:
           type: string
         content:
           type: string
+        imageUrl:
+          type: string
+          nullable: true
+          description: Optional image (data URL) attached to the message
         createdAt:
           type: string
           format: date-time

@@ -2,7 +2,8 @@ import { Router } from "express";
 import { eq, and } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, editImageBuffer } from "@workspace/integrations-openai-ai-server";
+import { textToSpeechStream } from "@workspace/integrations-openai-ai-server/audio";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { ai } from "@workspace/integrations-gemini-ai";
 import { requireAuth } from "../../middlewares/requireAuth";
@@ -147,6 +148,87 @@ ${advisorBlock}`;
         res.setHeader("Content-Type", "text/event-stream");
       }
       res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
+      res.end();
+    }
+  }
+});
+
+router.post("/conversations/:id/image-edit", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
+  const convId = Number(req.params.id);
+  if (!Number.isInteger(convId)) return res.status(400).json({ error: "Invalid id" });
+
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+  const rawImage = typeof req.body?.image === "string" ? req.body.image : "";
+  if (!prompt || !rawImage) return res.status(400).json({ error: "Invalid request body" });
+
+  const match = rawImage.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  const mime = match ? match[1] : "image/png";
+  const base64 = match ? match[2] : rawImage;
+  let inputBuffer: Buffer;
+  try {
+    inputBuffer = Buffer.from(base64, "base64");
+  } catch {
+    return res.status(400).json({ error: "Invalid image data" });
+  }
+  if (inputBuffer.length === 0) return res.status(400).json({ error: "Invalid image data" });
+
+  try {
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, convId), eq(conversations.userId, userId)));
+    if (!conv) return res.status(404).json({ error: "Conversation not found" });
+
+    const resultBuffer = await editImageBuffer(inputBuffer, prompt, mime);
+    if (resultBuffer.length === 0) {
+      return res.status(502).json({ error: "Failed to edit image" });
+    }
+    const resultDataUrl = `data:image/png;base64,${resultBuffer.toString("base64")}`;
+
+    await db.insert(messages).values({ conversationId: convId, role: "user", content: prompt });
+    await db.insert(messages).values({
+      conversationId: convId,
+      role: "assistant",
+      content: "Here's the edited image.",
+      imageUrl: resultDataUrl,
+    });
+
+    res.json({ imageUrl: resultDataUrl });
+  } catch {
+    res.status(500).json({ error: "Failed to edit image" });
+  }
+});
+
+router.post("/conversations/:id/speak", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
+  const convId = Number(req.params.id);
+  if (!Number.isInteger(convId)) return res.status(400).json({ error: "Invalid id" });
+
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text) return res.status(400).json({ error: "Invalid request body" });
+
+  try {
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, convId), eq(conversations.userId, userId)));
+    if (!conv) return res.status(404).json({ error: "Conversation not found" });
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    const audioStream = await textToSpeechStream(text, "alloy");
+    for await (const chunk of audioStream) {
+      res.write(`data: ${JSON.stringify({ type: "audio", data: chunk })}\n\n`);
+    }
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  } catch {
+    if (!res.writableEnded) {
+      if (!res.headersSent) res.setHeader("Content-Type", "text/event-stream");
+      res.write(`data: ${JSON.stringify({ type: "error", error: "Failed to synthesize speech" })}\n\n`);
       res.end();
     }
   }

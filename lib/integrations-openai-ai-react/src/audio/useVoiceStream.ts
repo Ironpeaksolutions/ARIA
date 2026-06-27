@@ -161,6 +161,64 @@ function handleVoiceStreamEvent(
   }
 }
 
+async function consumeAudioSse(
+  response: Response,
+  playback: PlaybackHandle,
+  callbacks: Omit<StreamCallbacks, "workletPath">,
+  throwIfNotCurrent: () => void
+): Promise<void> {
+  if (!response.body) {
+    throw new Error("Stream request failed: response body is missing");
+  }
+
+  const state: StreamState = { fullTranscript: "", didComplete: false };
+
+  const processBlocks = (blocks: string[]) => {
+    for (const block of blocks) {
+      throwIfNotCurrent();
+      const rawData = readSseDataFromBlock(block);
+      if (!rawData) continue;
+      const event = parseVoiceStreamEvent(rawData);
+      handleVoiceStreamEvent(event, playback, callbacks, state);
+    }
+  };
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      throwIfNotCurrent();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const { blocks, remaining } = extractCompleteSseBlocks(buffer);
+      buffer = remaining;
+      processBlocks(blocks);
+    }
+
+    buffer += decoder.decode();
+    const { blocks, remaining } = extractCompleteSseBlocks(buffer);
+    processBlocks(blocks);
+
+    const finalData = readSseDataFromBlock(remaining);
+    if (finalData) {
+      throwIfNotCurrent();
+      const event = parseVoiceStreamEvent(finalData);
+      handleVoiceStreamEvent(event, playback, callbacks, state);
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore cleanup errors.
+    }
+    reader.releaseLock();
+  }
+}
+
 async function blobToBase64(blob: Blob, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) {
     throw createAbortError();
@@ -400,5 +458,73 @@ export function useVoiceStream({ workletPath, ...callbacks }: StreamCallbacks) {
     []
   );
 
-  return { streamVoiceResponse, prepareAudio, playbackState: playback.state };
+  const streamSpeech = useCallback(
+    async (url: string, text: string): Promise<void> => {
+      if (!text.trim()) return;
+
+      activeRequestRef.current?.abort();
+
+      const abortController = new AbortController();
+      activeRequestRef.current = abortController;
+
+      const throwIfNotCurrent = () => {
+        if (
+          abortController.signal.aborted ||
+          activeRequestRef.current !== abortController
+        ) {
+          throw createAbortError();
+        }
+      };
+
+      try {
+        await playbackRef.current.init();
+        throwIfNotCurrent();
+
+        playbackRef.current.clear();
+
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
+          body: JSON.stringify({ text }),
+          signal: abortController.signal,
+        });
+        throwIfNotCurrent();
+
+        if (!response.ok) {
+          const detail = await readErrorText(response);
+          throw new Error(
+            detail
+              ? `Speech request failed (${response.status} ${response.statusText}): ${detail}`
+              : `Speech request failed (${response.status} ${response.statusText})`
+          );
+        }
+
+        await consumeAudioSse(
+          response,
+          playbackRef.current,
+          callbacksRef.current,
+          throwIfNotCurrent
+        );
+      } catch (error) {
+        const err = toError(error);
+
+        if (err.name === "AbortError") {
+          return;
+        }
+
+        notifyError(callbacksRef.current, err);
+        throw err;
+      } finally {
+        if (activeRequestRef.current === abortController) {
+          activeRequestRef.current = null;
+        }
+      }
+    },
+    []
+  );
+
+  return { streamVoiceResponse, streamSpeech, prepareAudio, playbackState: playback.state };
 }

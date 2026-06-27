@@ -1,7 +1,2 @@
-- [Clerk auth setup](clerk-auth-setup.md) — Clerk is provisioned (Replit-managed); web uses cookies, mobile uses Bearer tokens via authHeaders() utility.
-- [Clerk Expo canonical setup](clerk-expo-setup.md) — proxy is prod-only; dev needs ClerkLoaded + tokenCache; v3 API is signUp.password()/verifications/finalize()
-- [Clerk web hostname fix](clerk-web-hostname.md) — publishableKeyFromHost needs window.location.hostname not .host (port breaks key derivation)
-- [Clerk web base path](clerk-web-base-path.md) — Clerk path-routing URLs must be prefixed with import.meta.env.BASE_URL or sign-up/sign-in nav 404s to NotFound; also Expo href "/(home)" not "/(home)/"
-- [ARIA one mind](aria-one-mind.md) — 3 LLMs consulted in parallel then synthesized into one ARIA voice; no model picker; conversations in shared tables; voice stays OpenAI-only
-- [ARIA avatar](aria-avatar.md) — home face is a customizable DiceBear avatar; MUST pin @dicebear/core AND collection to ^9 (v10 dropped createAvatar)
-- [ARIA web voice](aria-voice-web.md) — voiceChatStream never yields user transcript (use speechToText); unlock AudioContext on pointerdown; rebuild lib .d.ts (tsc -b) after changing exported types
+- [ARIA voice/SSE + TTS contracts](aria-voice-sse.md) — typed SSE event shape, auto-speak idle-reset race, shared abort ref, AudioContext gesture unlock.
+- [Monorepo build quirks](monorepo-build-quirks.md) — rebuild lib decls (`tsc -b`) after exported-type changes; api-server TS7030/TS2769 errors are pre-existing, don't fix.

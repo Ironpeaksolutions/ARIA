@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
-import { buildAvatarSvg, type AvatarConfig } from "@/lib/avatar";
+import { getFaceUrl, type AvatarConfig } from "@/lib/avatar";
 
 interface AvatarProps {
   state: "idle" | "listening" | "processing" | "speaking";
@@ -8,7 +8,7 @@ interface AvatarProps {
 }
 
 export function AriaAvatar({ state, config }: AvatarProps) {
-  const svg = useMemo(() => buildAvatarSvg(config), [config]);
+  const url = useMemo(() => getFaceUrl(config), [config]);
 
   return (
     <div className="relative flex items-center justify-center w-64 h-64">
@@ -52,11 +52,11 @@ export function AriaAvatar({ state, config }: AvatarProps) {
       <div
         className={cn(
           "relative z-10 w-40 h-40 rounded-full overflow-hidden bg-card/60 backdrop-blur-sm transition-transform duration-500",
-          "[&>svg]:w-full [&>svg]:h-full",
           state === "speaking" && "scale-105"
         )}
-        dangerouslySetInnerHTML={{ __html: svg }}
-      />
+      >
+        <img src={url} alt="ARIA" className="w-full h-full object-cover" draggable={false} />
+      </div>
     </div>
   );
 }

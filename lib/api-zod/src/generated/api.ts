@@ -51,6 +51,7 @@ export const GetOpenaiConversationResponse = zod.object({
   "conversationId": zod.number(),
   "role": zod.string(),
   "content": zod.string(),
+  "imageUrl": zod.string().nullish().describe('Optional image (data URL) attached to the message'),
   "createdAt": zod.coerce.date()
 }))
 })
@@ -76,6 +77,7 @@ export const ListOpenaiMessagesResponseItem = zod.object({
   "conversationId": zod.number(),
   "role": zod.string(),
   "content": zod.string(),
+  "imageUrl": zod.string().nullish().describe('Optional image (data URL) attached to the message'),
   "createdAt": zod.coerce.date()
 })
 export const ListOpenaiMessagesResponse = zod.array(ListOpenaiMessagesResponseItem)

@@ -6,6 +6,42 @@ uri = "file://artifacts/aria-mobile/assets/images/icon.png"
 type = "image"
 title = "generated_image"
 
+[[generated]]
+id = "u--Ks2z7qDhSJRrmK1y_S"
+uri = "file://artifacts/aria/src/assets/avatars/nova.png"
+type = "image"
+title = "aria face nova"
+
+[[generated]]
+id = "MxmMVNMN64_XnG80JdgFX"
+uri = "file://artifacts/aria/src/assets/avatars/atlas.png"
+type = "image"
+title = "aria face atlas"
+
+[[generated]]
+id = "hKK51pH1Zme3ewLz0UZBn"
+uri = "file://artifacts/aria/src/assets/avatars/echo.png"
+type = "image"
+title = "aria face echo"
+
+[[generated]]
+id = "NavfaO-ijM7BftJ4Xlknt"
+uri = "file://artifacts/aria/src/assets/avatars/luna.png"
+type = "image"
+title = "aria face luna"
+
+[[generated]]
+id = "rnFm9ibfRh94pF63HbYEX"
+uri = "file://artifacts/aria/src/assets/avatars/kai.png"
+type = "image"
+title = "aria face kai"
+
+[[generated]]
+id = "L06TS9s1z9P5ubbZ-z7az"
+uri = "file://artifacts/aria/src/assets/avatars/orion.png"
+type = "image"
+title = "aria face orion"
+
 [[outputs]]
 id = "Jo4Q8nxpjJLLrGYYd1kgu"
 uri = "file://ARIA_MANIFESTO.md"

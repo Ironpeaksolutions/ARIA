@@ -52,7 +52,7 @@ router.get("/conversations/:id", requireAuth, async (req, res) => {
     const msgs = await db.select().from(messages).where(eq(messages.conversationId, conv.id)).orderBy(messages.createdAt);
     res.json({
       id: conv.id, title: conv.title, createdAt: conv.createdAt.toISOString(),
-      messages: msgs.map((m) => ({ id: m.id, conversationId: m.conversationId, role: m.role, content: m.content, createdAt: m.createdAt.toISOString() })),
+      messages: msgs.map((m) => ({ id: m.id, conversationId: m.conversationId, role: m.role, content: m.content, imageUrl: m.imageUrl, createdAt: m.createdAt.toISOString() })),
     });
   } catch {
     res.status(500).json({ error: "Failed to get conversation" });
