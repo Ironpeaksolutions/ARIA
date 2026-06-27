@@ -60,6 +60,11 @@ export function useAudioPlayback(workletPath: string) {
 
     const ctx = new AudioContext({ sampleRate: 24000 });
     await ctx.audioWorklet.addModule(workletPath);
+    // The context is often created several awaits past the original user
+    // gesture, so it can start "suspended" and produce no sound. Resume it.
+    if (ctx.state === "suspended") {
+      await ctx.resume().catch(() => {});
+    }
     const worklet = new AudioWorkletNode(ctx, "audio-playback-processor");
     worklet.connect(ctx.destination);
 
@@ -75,6 +80,10 @@ export function useAudioPlayback(workletPath: string) {
   /** Push audio directly (no sequencing) - for simple streaming */
   const pushAudio = useCallback((base64Audio: string) => {
     if (!workletRef.current) return;
+    // Guard against a context that drifted back to "suspended".
+    if (ctxRef.current?.state === "suspended") {
+      ctxRef.current.resume().catch(() => {});
+    }
     const samples = decodePCM16ToFloat32(base64Audio);
     workletRef.current.port.postMessage({ type: "audio", samples });
     setState("playing");

@@ -5,6 +5,7 @@ import { conversations, messages } from "@workspace/db";
 import {
   voiceChatStream,
   ensureCompatibleFormat,
+  speechToText,
 } from "@workspace/integrations-openai-ai-server/audio";
 import {
   SendOpenaiVoiceMessageParams,
@@ -35,13 +36,24 @@ router.post("/conversations/:id/voice-messages", requireAuth, async (req, res) =
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
 
+    // Transcribe the user's speech first so the UI can show what they said.
+    // voiceChatStream (gpt-audio) only returns the assistant's transcript/audio,
+    // so the user transcript must be produced separately.
+    let userTranscript = "";
+    try {
+      userTranscript = (await speechToText(buffer, format)).trim();
+    } catch {
+      // Non-fatal: fall back to a placeholder if transcription fails.
+    }
+    if (userTranscript) {
+      res.write(`data: ${JSON.stringify({ type: "user_transcript", data: userTranscript })}\n\n`);
+    }
+
     const stream = await voiceChatStream(buffer, "alloy", format);
 
-    let userTranscript = "";
     let assistantTranscript = "";
 
     for await (const event of stream) {
-      if (event.type === "user_transcript") userTranscript = event.data as string;
       if (event.type === "transcript") assistantTranscript += event.data;
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     }

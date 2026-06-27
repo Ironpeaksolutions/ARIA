@@ -248,6 +248,18 @@ export function useVoiceStream({ workletPath, ...callbacks }: StreamCallbacks) {
     };
   }, []);
 
+  // Unlock/initialize audio playback eagerly from within a user gesture
+  // (e.g. pointerdown). Creating the AudioContext during a trusted gesture
+  // starts it in the "running" state; deferring it until the streaming
+  // response arrives can leave it "suspended" and silent under autoplay policy.
+  const prepareAudio = useCallback(async (): Promise<void> => {
+    try {
+      await playbackRef.current.init();
+    } catch (error) {
+      notifyError(callbacksRef.current, toError(error));
+    }
+  }, []);
+
   const streamVoiceResponse = useCallback(
     async (url: string, audioBlob: Blob): Promise<void> => {
       activeRequestRef.current?.abort();
@@ -388,5 +400,5 @@ export function useVoiceStream({ workletPath, ...callbacks }: StreamCallbacks) {
     []
   );
 
-  return { streamVoiceResponse, playbackState: playback.state };
+  return { streamVoiceResponse, prepareAudio, playbackState: playback.state };
 }

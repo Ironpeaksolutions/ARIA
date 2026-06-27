@@ -65,6 +65,11 @@ export default function Home() {
   const recorder = useVoiceRecorder();
   const stream = useVoiceStream({
     workletPath: `${import.meta.env.BASE_URL}audio-playback-worklet.js`,
+    onUserTranscript: (text) => {
+      // Show what the user actually said as soon as it's transcribed.
+      if (!text.trim()) return;
+      setTranscripts((prev) => [...prev, { role: "user", content: text, id: `voice-${Date.now()}` }]);
+    },
     onTranscript: (_event, fullText) => {
       setTempTranscript(fullText);
       if (ariaState !== "speaking") setAriaState("speaking");
@@ -135,6 +140,9 @@ export default function Home() {
     if (!activeConversationId) return;
     setIsPressing(true);
     setAriaState("listening");
+    // Unlock audio playback inside this trusted gesture so ARIA can speak
+    // later — the AudioContext must be created/resumed during a user action.
+    void stream.prepareAudio();
     await recorder.startRecording();
   };
 
