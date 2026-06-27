@@ -93,8 +93,8 @@ function Router() {
           <Dashboard />
         </Protected>
       </Route>
-      <Route path="/sign-in" component={SignInPage} />
-      <Route path="/sign-up" component={SignUpPage} />
+      <Route path="/sign-in" nest component={SignInPage} />
+      <Route path="/sign-up" nest component={SignUpPage} />
       <Route component={NotFound} />
     </Switch>
   );
