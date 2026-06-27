@@ -13,7 +13,7 @@ import {
   useWebSearch,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile, ImagePlus } from "lucide-react";
+import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile, ImagePlus, Volume2, VolumeX } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,10 @@ export default function Home() {
   const [isStreamingText, setIsStreamingText] = useState(false);
   const [streamedTextResponse, setStreamedTextResponse] = useState("");
   const [isSpeakingText, setIsSpeakingText] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("aria-muted") === "true";
+  });
 
   // Image-edit state
   const [attachedImage, setAttachedImage] = useState<{ dataUrl: string; mime: string } | null>(null);
@@ -251,8 +255,8 @@ export default function Home() {
       queryClient.invalidateQueries({ queryKey: getGetOpenaiConversationQueryKey(activeConversationId) });
     }
 
-    // Speak the reply aloud. The reset effect returns ARIA to idle once playback ends.
-    if (assistantText.trim()) {
+    // Speak the reply aloud unless muted. The reset effect returns ARIA to idle once playback ends.
+    if (assistantText.trim() && !isMuted) {
       setIsSpeakingText(true);
       try {
         await stream.streamSpeech(`/api/aria/conversations/${activeConversationId}/speak`, assistantText);
@@ -323,6 +327,16 @@ export default function Home() {
     } else {
       void sendTextMessage();
     }
+  };
+
+  const toggleMute = () => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("aria-muted", String(next));
+      }
+      return next;
+    });
   };
 
   const executeSearch = (e: React.FormEvent) => {
@@ -594,9 +608,21 @@ export default function Home() {
                 }}
                 disabled={!activeConversationId || ariaState !== "idle"}
                 placeholder={attachedImage ? "Describe how to edit the image..." : "Message ARIA..."}
-                className="w-full bg-card/80 backdrop-blur border border-border rounded-full py-4 pl-6 pr-32 text-sm text-foreground focus:outline-none focus:border-primary/50 focus:bg-card transition-all shadow-lg disabled:opacity-50"
+                className="w-full bg-card/80 backdrop-blur border border-border rounded-full py-4 pl-6 pr-40 text-sm text-foreground focus:outline-none focus:border-primary/50 focus:bg-card transition-all shadow-lg disabled:opacity-50"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    "rounded-full w-8 h-8 text-muted-foreground hover:text-primary hover:bg-primary/10",
+                    isMuted && "text-primary"
+                  )}
+                  onClick={toggleMute}
+                  title={isMuted ? "Replies are muted — tap to let ARIA speak" : "ARIA speaks replies — tap to mute"}
+                >
+                  {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon"
