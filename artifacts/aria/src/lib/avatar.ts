@@ -9,30 +9,13 @@ export interface AvatarConfig {
   faceId: string;
 }
 
-export interface MouthRect {
-  /** Center position and size of the mouth, as % of the face container. */
-  left: string;
-  top: string;
-  width: string;
-  height: string;
-}
-
 export interface AvatarFace {
   id: string;
   label: string;
   url: string;
   /** CSS object-position for cropping the photo (defaults to center). */
   objectPosition?: string;
-  /** Calibrated mouth region for the talking animation. */
-  mouth?: MouthRect;
 }
-
-export const DEFAULT_MOUTH: MouthRect = {
-  left: "50%",
-  top: "70%",
-  width: "26%",
-  height: "11%",
-};
 
 export const AVATAR_FACES: AvatarFace[] = [
   { id: "nova", label: "Nova", url: novaUrl },

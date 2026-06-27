@@ -22,6 +22,29 @@ import { MemoriesPanel } from "@/components/memories-panel";
 
 type AriaState = "idle" | "listening" | "processing" | "speaking";
 
+const URL_RE = /(https?:\/\/[^\s<>()]+)/g;
+
+function renderWithLinks(text: string) {
+  return text.split(URL_RE).map((part, i) => {
+    if (i % 2 === 0) return <span key={i}>{part}</span>;
+    const trailing = part.match(/[.,!?;:'"]+$/)?.[0] ?? "";
+    const url = trailing ? part.slice(0, -trailing.length) : part;
+    return (
+      <span key={i}>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline break-all text-primary hover:opacity-80"
+        >
+          {url}
+        </a>
+        {trailing}
+      </span>
+    );
+  });
+}
+
 export default function Home() {
   const queryClient = useQueryClient();
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
@@ -568,7 +591,9 @@ export default function Home() {
                     : "bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light"
                 )}
               >
-                {msg.content && <div>{msg.content}</div>}
+                {msg.content && (
+                  <div className="whitespace-pre-wrap break-words">{renderWithLinks(msg.content)}</div>
+                )}
                 {msg.imageUrl && (
                   <img
                     src={msg.imageUrl}

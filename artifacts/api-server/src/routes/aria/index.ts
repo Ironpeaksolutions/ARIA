@@ -8,6 +8,9 @@ import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { ai } from "@workspace/integrations-gemini-ai";
 import { requireAuth } from "../../middlewares/requireAuth";
 import { getMemories, buildSystemPrompt, extractMemories, ARIA_BASE_SYSTEM } from "../../lib/memory";
+import { getWeatherContext } from "../../lib/weather";
+import { getWebContext } from "../../lib/web-search";
+import { getStockContext } from "../../lib/stocks";
 
 const router = Router();
 
@@ -92,7 +95,19 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
       role: m.role as "user" | "assistant" | "system",
       content: m.content,
     }));
-    const systemPrompt = buildSystemPrompt(ARIA_BASE_SYSTEM, memories);
+    let systemPrompt = buildSystemPrompt(ARIA_BASE_SYSTEM, memories);
+
+    // Pull live real-world context (weather, web/news, stocks) in parallel.
+    // Each helper is keyword-gated and returns null fast when not relevant,
+    // so this adds latency only for messages that actually need fresh data.
+    const [weatherBlock, webBlock, stockBlock] = await Promise.all([
+      getWeatherContext(userContent, memories),
+      getWebContext(userContent),
+      getStockContext(userContent),
+    ]);
+    for (const block of [weatherBlock, webBlock, stockBlock]) {
+      if (block) systemPrompt = `${systemPrompt}\n\n${block}`;
+    }
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -134,6 +149,18 @@ ${advisorBlock}`;
       if (content) {
         fullResponse += content;
         res.write(`data: ${JSON.stringify({ content })}\n\n`);
+      }
+    }
+
+    // Deterministic safety net: whenever we surfaced live stock quotes, the
+    // reply must carry a "not financial advice" disclaimer. The prompt asks for
+    // it, but a model can drop it — so if it's missing, append one ourselves.
+    if (stockBlock?.startsWith("LIVE STOCK QUOTES")) {
+      const hasDisclaimer = /(not|isn'?t|never)\s+(financial|investment)\s+advice/i.test(fullResponse);
+      if (!hasDisclaimer) {
+        const note = "\n\nJust so we're clear — that's my own take, not financial advice.";
+        fullResponse += note;
+        res.write(`data: ${JSON.stringify({ content: note })}\n\n`);
       }
     }
 
