@@ -1,5 +1,7 @@
 import { SignIn } from "@clerk/react";
 
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
 export default function SignInPage() {
   return (
     <div style={{
@@ -35,9 +37,9 @@ export default function SignInPage() {
 
       <SignIn
         routing="path"
-        path="/sign-in"
-        signUpUrl="/sign-up"
-        fallbackRedirectUrl="/"
+        path={`${BASE}/sign-in`}
+        signUpUrl={`${BASE}/sign-up`}
+        fallbackRedirectUrl={`${BASE}/`}
         appearance={{
           elements: {
             headerTitle: { display: "none" },

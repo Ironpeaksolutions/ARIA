@@ -1,3 +1,4 @@
 - [Clerk auth setup](clerk-auth-setup.md) — Clerk is provisioned (Replit-managed); web uses cookies, mobile uses Bearer tokens via authHeaders() utility.
 - [Clerk Expo canonical setup](clerk-expo-setup.md) — proxy is prod-only; dev needs ClerkLoaded + tokenCache; v3 API is signUp.password()/verifications/finalize()
 - [Clerk web hostname fix](clerk-web-hostname.md) — publishableKeyFromHost needs window.location.hostname not .host (port breaks key derivation)
+- [Clerk web base path](clerk-web-base-path.md) — Clerk path-routing URLs must be prefixed with import.meta.env.BASE_URL or sign-up/sign-in nav 404s to NotFound; also Expo href "/(home)" not "/(home)/"
