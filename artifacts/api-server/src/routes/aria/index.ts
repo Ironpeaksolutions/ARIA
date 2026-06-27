@@ -1,0 +1,155 @@
+import { Router } from "express";
+import { eq, and } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { conversations, messages } from "@workspace/db";
+import { openai } from "@workspace/integrations-openai-ai-server";
+import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { ai } from "@workspace/integrations-gemini-ai";
+import { requireAuth } from "../../middlewares/requireAuth";
+import { getMemories, buildSystemPrompt, extractMemories, ARIA_BASE_SYSTEM } from "../../lib/memory";
+
+const router = Router();
+
+type ChatMsg = { role: "user" | "assistant" | "system"; content: string };
+
+async function draftOpenai(systemPrompt: string, chatMessages: ChatMsg[]): Promise<string> {
+  try {
+    const comp = await openai.chat.completions.create({
+      model: "gpt-5.4",
+      max_completion_tokens: 4096,
+      messages: [{ role: "system", content: systemPrompt }, ...chatMessages],
+    });
+    return comp.choices[0]?.message?.content ?? "";
+  } catch {
+    return "";
+  }
+}
+
+async function draftAnthropic(systemPrompt: string, chatMessages: ChatMsg[]): Promise<string> {
+  try {
+    const msg = await anthropic.messages.create({
+      model: "claude-opus-4-8",
+      max_tokens: 4096,
+      system: systemPrompt,
+      messages: chatMessages
+        .filter((m) => m.role !== "system")
+        .map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+    });
+    return msg.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b as { text: string }).text)
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
+async function draftGemini(systemPrompt: string, chatMessages: ChatMsg[]): Promise<string> {
+  try {
+    const contents = chatMessages
+      .filter((m) => m.role !== "system")
+      .map((m) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }],
+      }));
+    const resp = await ai.models.generateContent({
+      model: "gemini-3.1-pro-preview",
+      contents,
+      config: { maxOutputTokens: 4096, systemInstruction: { parts: [{ text: systemPrompt }] } },
+    });
+    return resp.text ?? "";
+  } catch {
+    return "";
+  }
+}
+
+router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
+  const userId = (req as any).userId as string;
+  const convId = Number(req.params.id);
+  if (!Number.isInteger(convId)) return res.status(400).json({ error: "Invalid id" });
+  const userContent = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+  if (!userContent) return res.status(400).json({ error: "Invalid request body" });
+
+  try {
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, convId), eq(conversations.userId, userId)));
+    if (!conv) return res.status(404).json({ error: "Conversation not found" });
+
+    const [memories] = await Promise.all([
+      getMemories(userId),
+      db.insert(messages).values({ conversationId: convId, role: "user", content: userContent }),
+    ]);
+
+    const history = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, convId))
+      .orderBy(messages.createdAt);
+    const chatMessages: ChatMsg[] = history.map((m) => ({
+      role: m.role as "user" | "assistant" | "system",
+      content: m.content,
+    }));
+    const systemPrompt = buildSystemPrompt(ARIA_BASE_SYSTEM, memories);
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    // Consult all three minds in parallel.
+    const [a, b, c] = await Promise.all([
+      draftOpenai(systemPrompt, chatMessages),
+      draftAnthropic(systemPrompt, chatMessages),
+      draftGemini(systemPrompt, chatMessages),
+    ]);
+
+    const drafts = [a, b, c].filter((d) => d.trim().length > 0);
+    if (drafts.length === 0) {
+      res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
+      return res.end();
+    }
+
+    const advisorBlock = drafts
+      .map((d, i) => `Advisor ${String.fromCharCode(65 + i)}:\n"""${d}"""`)
+      .join("\n\n");
+
+    const synthSystem = `${systemPrompt}
+
+You are ARIA, a single unified consciousness. To form your reply you quietly consulted a few inner advisors and received their drafts below. Weave their strongest insights into ONE seamless answer in your own voice: resolve any disagreements, keep what is true and useful, and cut redundancy. Never mention the advisors, the drafts, or that more than one model exists — speak as one mind.
+
+${advisorBlock}`;
+
+    let fullResponse = "";
+    const stream = await openai.chat.completions.create({
+      model: "gpt-5.4",
+      max_completion_tokens: 8192,
+      messages: [{ role: "system", content: synthSystem }, ...chatMessages],
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) {
+        fullResponse += content;
+        res.write(`data: ${JSON.stringify({ content })}\n\n`);
+      }
+    }
+
+    await db.insert(messages).values({ conversationId: convId, role: "assistant", content: fullResponse });
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+
+    extractMemories(userId, userContent, fullResponse);
+  } catch {
+    if (!res.writableEnded) {
+      if (!res.headersSent) {
+        res.setHeader("Content-Type", "text/event-stream");
+      }
+      res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
+      res.end();
+    }
+  }
+});
+
+export default router;
