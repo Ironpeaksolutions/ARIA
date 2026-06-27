@@ -1,2 +1,3 @@
 - [ARIA voice/SSE + TTS contracts](aria-voice-sse.md) — typed SSE event shape, auto-speak idle-reset race, shared abort ref, AudioContext gesture unlock.
 - [Monorepo build quirks](monorepo-build-quirks.md) — rebuild lib decls (`tsc -b`) after exported-type changes; api-server TS7030/TS2769 errors are pre-existing, don't fix.
+- [ARIA wake word](aria-wake-word.md) — browser SpeechRecognition "Hey ARIA"; pause while ARIA speaks (feedback) + stop restart on fatal mic errors (loop).

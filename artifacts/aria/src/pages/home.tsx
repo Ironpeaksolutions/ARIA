@@ -13,7 +13,8 @@ import {
   useWebSearch,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile, ImagePlus, Volume2, VolumeX } from "lucide-react";
+import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile, ImagePlus, Volume2, VolumeX, Ear, EarOff } from "lucide-react";
+import { useWakeWord } from "@/lib/use-wake-word";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,13 @@ export default function Home() {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem("aria-muted") === "true";
   });
+
+  // Hands-free "Hey ARIA" wake-word state
+  const [wakeEnabled, setWakeEnabled] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("aria-wake") === "true";
+  });
+  const [wakeCapturing, setWakeCapturing] = useState(false);
 
   // Image-edit state
   const [attachedImage, setAttachedImage] = useState<{ dataUrl: string; mime: string } | null>(null);
@@ -198,11 +206,11 @@ export default function Home() {
     );
   };
 
-  const sendTextMessage = async () => {
-    if (!textInput.trim() || !activeConversationId || isStreamingText || ariaState !== "idle") return;
+  const sendTextMessage = async (override?: string) => {
+    const message = (override ?? textInput).trim();
+    if (!message || !activeConversationId || isStreamingText || ariaState !== "idle") return;
 
-    const message = textInput;
-    setTextInput("");
+    if (!override) setTextInput("");
     // Unlock audio playback within this user gesture so ARIA can speak the reply.
     void stream.prepareAudio();
     setAriaState("processing");
@@ -339,6 +347,48 @@ export default function Home() {
     });
   };
 
+  const toggleWake = () => {
+    setWakeEnabled((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("aria-wake", String(next));
+      }
+      if (next) {
+        // Unlock audio playback inside this trusted click so ARIA can speak its
+        // reply later — wake-word triggers are not user gestures themselves.
+        void stream.prepareAudio();
+      } else {
+        setWakeCapturing(false);
+      }
+      return next;
+    });
+  };
+
+  // "Hey ARIA" hands-free activation. Pauses while ARIA is busy so it never hears
+  // its own voice, then resumes listening for the wake word once idle again.
+  const wake = useWakeWord({
+    enabled: wakeEnabled && !!activeConversationId,
+    paused: ariaState !== "idle",
+    onWakeDetected: () => setWakeCapturing(true),
+    onWake: (command) => {
+      setWakeCapturing(false);
+      void sendTextMessage(command);
+    },
+    onCaptureEnd: () => setWakeCapturing(false),
+    onError: (err) => {
+      console.error("Wake word error:", err);
+      // Permission/hardware failures are terminal — turn the feature off so the
+      // UI stops claiming it's listening and the user can re-enable after fixing.
+      if (err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture") {
+        setWakeEnabled(false);
+        setWakeCapturing(false);
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("aria-wake", "false");
+        }
+      }
+    },
+  });
+
   const executeSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
@@ -419,7 +469,9 @@ export default function Home() {
 
           <div className="flex items-center gap-3 ml-auto">
             <div className="font-mono text-xs uppercase tracking-[0.2em] text-primary/70">
-              {ariaState === "idle" && "READY"}
+              {ariaState === "idle" && wakeCapturing && "LISTENING..."}
+              {ariaState === "idle" && !wakeCapturing && wakeEnabled && "SAY \u201CHEY ARIA\u201D"}
+              {ariaState === "idle" && !wakeCapturing && !wakeEnabled && "READY"}
               {ariaState === "listening" && "LISTENING..."}
               {ariaState === "processing" && "THINKING..."}
               {ariaState === "speaking" && "SPEAKING"}
@@ -611,6 +663,25 @@ export default function Home() {
                 className="w-full bg-card/80 backdrop-blur border border-border rounded-full py-4 pl-6 pr-40 text-sm text-foreground focus:outline-none focus:border-primary/50 focus:bg-card transition-all shadow-lg disabled:opacity-50"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
+                {wake.supported && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={cn(
+                      "rounded-full w-8 h-8 text-muted-foreground hover:text-primary hover:bg-primary/10",
+                      wakeEnabled && "text-primary",
+                      wakeEnabled && wake.listening && "animate-pulse"
+                    )}
+                    onClick={toggleWake}
+                    title={
+                      wakeEnabled
+                        ? "Hands-free on — say \u201CHey ARIA\u201D. Tap to turn off."
+                        : "Turn on hands-free \u201CHey ARIA\u201D wake word"
+                    }
+                  >
+                    {wakeEnabled ? <Ear className="w-4 h-4" /> : <EarOff className="w-4 h-4" />}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="icon"

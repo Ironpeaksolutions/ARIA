@@ -4,7 +4,6 @@ import echoUrl from "@/assets/avatars/echo.png";
 import lunaUrl from "@/assets/avatars/luna.png";
 import kaiUrl from "@/assets/avatars/kai.png";
 import orionUrl from "@/assets/avatars/orion.png";
-import veraUrl from "@/assets/avatars/vera.jpg";
 
 export interface AvatarConfig {
   faceId: string;
@@ -36,13 +35,6 @@ export const DEFAULT_MOUTH: MouthRect = {
 };
 
 export const AVATAR_FACES: AvatarFace[] = [
-  {
-    id: "vera",
-    label: "Vera",
-    url: veraUrl,
-    objectPosition: "50% 0%",
-    mouth: { left: "41%", top: "58%", width: "15%", height: "6%" },
-  },
   { id: "nova", label: "Nova", url: novaUrl },
   { id: "atlas", label: "Atlas", url: atlasUrl },
   { id: "echo", label: "Echo", url: echoUrl },
@@ -54,12 +46,12 @@ export const AVATAR_FACES: AvatarFace[] = [
 const FACE_BY_ID = new Map(AVATAR_FACES.map((f) => [f.id, f]));
 
 export const DEFAULT_AVATAR_CONFIG: AvatarConfig = {
-  faceId: "vera",
+  faceId: "nova",
 };
 
-// Bumped to v2 so the new default face applies immediately over any previously
-// saved selection; selecting a face in the designer writes to this key.
-const STORAGE_KEY = "aria-avatar-config-v2";
+// Bumped to v3 so the default face applies immediately over any previously
+// saved selection (including the removed selfie); the designer writes here.
+const STORAGE_KEY = "aria-avatar-config-v3";
 
 export function getFace(config: AvatarConfig): AvatarFace {
   return FACE_BY_ID.get(config.faceId) ?? AVATAR_FACES[0];
