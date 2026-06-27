@@ -175,6 +175,25 @@ Return ONLY JSON: {"weather": boolean, "location": string|null}
   }
 }
 
+export interface WeatherCard {
+  kind: "weather";
+  place: string;
+  periods: { name: string; temperature: number; unit: string; shortForecast: string }[];
+}
+
+function buildWeatherCard(fc: NwsForecast, fallbackName: string): WeatherCard {
+  return {
+    kind: "weather",
+    place: fc.place || fallbackName,
+    periods: fc.periods.map((p) => ({
+      name: p.name,
+      temperature: p.temperature,
+      unit: p.temperatureUnit,
+      shortForecast: p.shortForecast,
+    })),
+  };
+}
+
 function formatForecast(fc: NwsForecast, fallbackName: string): string {
   const place = fc.place || fallbackName;
   const lines = fc.periods.map((p) => {
@@ -189,38 +208,127 @@ Use this real, current data to answer the user's weather question naturally and 
 
 const TROUBLE_NOTE = `The user seems to be asking about the weather, but your live weather lookup is temporarily unavailable. Let them know you're having trouble pulling current conditions right now and to try again in a moment — do NOT invent or guess a forecast.`;
 
+export interface WeatherContext {
+  prose: string | null;
+  card: WeatherCard | null;
+}
+
 /**
- * Returns a context block with live weather to inject into ARIA's prompt, or
- * null when the message isn't about weather. Best-effort: any failure returns a
- * short note so ARIA can respond gracefully rather than inventing a forecast.
+ * Returns prose (live weather to inject into ARIA's prompt) and a structured
+ * card for the UI, or nulls when the message isn't about weather. Best-effort:
+ * any failure returns a short note so ARIA can respond gracefully rather than
+ * inventing a forecast.
  */
-export async function getWeatherContext(userContent: string, memories: string[]): Promise<string | null> {
-  if (!WEATHER_HINT.test(userContent)) return null;
+export async function getWeatherContext(userContent: string, memories: string[]): Promise<WeatherContext> {
+  if (!WEATHER_HINT.test(userContent)) return { prose: null, card: null };
 
   const intent = await classifyWeather(userContent, memories);
 
   // Classifier itself failed — only surface a note for clearly weather-y
   // messages, so ambiguous hits ("hot take") don't trigger spurious weather talk.
   if (intent.failed) {
-    return STRONG_WEATHER.test(userContent) ? TROUBLE_NOTE : null;
+    return { prose: STRONG_WEATHER.test(userContent) ? TROUBLE_NOTE : null, card: null };
   }
 
-  if (!intent.weather) return null;
+  if (!intent.weather) return { prose: null, card: null };
 
   if (!intent.location) {
-    return `The user is asking about the weather, but no location was given and you don't know where they are. Ask them which city or area they'd like the forecast for — don't guess or make up conditions.`;
+    return {
+      prose: `The user is asking about the weather, but no location was given and you don't know where they are. Ask them which city or area they'd like the forecast for — don't guess or make up conditions.`,
+      card: null,
+    };
   }
 
   const geo = await geocode(intent.location);
   if (!geo) {
-    return `The user asked about the weather in "${intent.location}", but that place couldn't be located right now. Ask them to clarify the city or area — don't invent a forecast.`;
+    return {
+      prose: `The user asked about the weather in "${intent.location}", but that place couldn't be located right now. Ask them to clarify the city or area — don't invent a forecast.`,
+      card: null,
+    };
   }
 
   const result = await nwsForecast(geo.lat, geo.lon);
-  if (result.kind === "ok") return formatForecast(result.data, geo.name);
+  if (result.kind === "ok") {
+    return { prose: formatForecast(result.data, geo.name), card: buildWeatherCard(result.data, geo.name) };
+  }
   if (result.kind === "no-coverage") {
-    return `The user asked about the weather in ${geo.name}. Your live weather source is the US National Weather Service, which only covers the United States, so you don't have data for this location. Tell them that honestly — don't invent a forecast.`;
+    return {
+      prose: `The user asked about the weather in ${geo.name}. Your live weather source is the US National Weather Service, which only covers the United States, so you don't have data for this location. Tell them that honestly — don't invent a forecast.`,
+      card: null,
+    };
   }
   // Transient upstream failure — never claim the (possibly valid US) location is uncovered.
-  return TROUBLE_NOTE;
+  return { prose: TROUBLE_NOTE, card: null };
+}
+
+// WMO weather interpretation codes → short human label, for Open-Meteo's
+// global current-conditions feed (used by the always-on display corner).
+const WMO_CODES: Record<number, string> = {
+  0: "Clear",
+  1: "Mainly clear",
+  2: "Partly cloudy",
+  3: "Overcast",
+  45: "Fog",
+  48: "Rime fog",
+  51: "Light drizzle",
+  53: "Drizzle",
+  55: "Heavy drizzle",
+  56: "Freezing drizzle",
+  57: "Freezing drizzle",
+  61: "Light rain",
+  63: "Rain",
+  65: "Heavy rain",
+  66: "Freezing rain",
+  67: "Freezing rain",
+  71: "Light snow",
+  73: "Snow",
+  75: "Heavy snow",
+  77: "Snow grains",
+  80: "Rain showers",
+  81: "Rain showers",
+  82: "Violent showers",
+  85: "Snow showers",
+  86: "Snow showers",
+  95: "Thunderstorm",
+  96: "Thunderstorm w/ hail",
+  99: "Thunderstorm w/ hail",
+};
+
+export interface CurrentConditions {
+  place: string | null;
+  temperature: number;
+  unit: string;
+  condition: string;
+  code: number;
+}
+
+/** Reverse-geocode coordinates to a city label via Open-Meteo (global, keyless). */
+async function reverseGeocode(lat: number, lon: number): Promise<string | null> {
+  const url = `https://geocoding-api.open-meteo.com/v1/search?latitude=${lat}&longitude=${lon}&count=1&language=en&format=json`;
+  const { json } = await httpGet(url);
+  const first = json?.results?.[0];
+  if (!first) return null;
+  return [first.name, first.admin1].filter(Boolean).join(", ") || null;
+}
+
+/**
+ * Current conditions for the always-on display corner. Uses Open-Meteo's global,
+ * keyless current-weather feed so it works worldwide (NWS is US-only).
+ */
+export async function getCurrentConditions(lat: number, lon: number): Promise<CurrentConditions | null> {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&temperature_unit=fahrenheit`;
+  const [{ status, json }, place] = await Promise.all([httpGet(url), reverseGeocode(lat, lon)]);
+  if (status !== 200) return null;
+  const cur = json?.current;
+  const temp = Number(cur?.temperature_2m);
+  const code = Number(cur?.weather_code);
+  if (!Number.isFinite(temp)) return null;
+  const unit = json?.current_units?.temperature_2m === "°C" ? "C" : "F";
+  return {
+    place,
+    temperature: temp,
+    unit,
+    condition: WMO_CODES[code] ?? "—",
+    code: Number.isFinite(code) ? code : -1,
+  };
 }

@@ -13,6 +13,7 @@ ARIA's chat route (3-advisor + synthesis) gets real-world data via **keyword-gat
 
 ## Quote freshness (every quote MUST state live/delayed/last-close — user requirement)
 - Yahoo v7 quote endpoint (`/v7/finance/quote`) is **BLOCKED** from this env; only the v8 chart endpoint works, and it **lacks `marketState`/`exchangeDataDelayedBy`**. Derive open-vs-closed from `meta.currentTradingPeriod.regular.{start,end}` (unix) vs now; show the as-of time via `meta.regularMarketTime` + `meta.exchangeTimezoneName`. Never fake certainty about freshness.
+- **Unknown state must NOT become "closed".** Only label a quote `closed`/"At close" when the regular-session window is present AND proves we're outside it. If the window metadata is missing/invalid, the open/closed state is *unknown* — degrade to `delayed` with an `As of {time}` label, never assert closed (or live). **Why:** code review caught that defaulting `marketOpen=false` on missing metadata emitted misleading "at close" labels — a freshness claim you can't verify is dishonest.
 - Coverage = "everything + international". The v1 search endpoint resolves crypto (`BTC-USD`), indexes (`^GSPC`/`^IXIC`/`^FTSE`), and international tickers (`7203.T`, `005930.KS`). For an index query like "Nasdaq", prefer the cash index (`^IXIC`) over the futures symbol (`NQ=F`).
 
 ## Safety rules (learned via code review)

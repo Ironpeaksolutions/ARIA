@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import "@/styles/aria-display.css";
 import { AriaAvatar } from "@/components/avatar";
 import { AvatarDesigner } from "@/components/avatar-designer";
 import { loadAvatarConfig, saveAvatarConfig, DEFAULT_AVATAR_CONFIG, type AvatarConfig } from "@/lib/avatar";
@@ -13,7 +14,36 @@ import {
   useWebSearch,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Mic, MessageSquarePlus, Trash2, Menu, Search, Send, Globe, X, Brain, LayoutDashboard, Smile, ImagePlus, Volume2, VolumeX, Ear, EarOff } from "lucide-react";
+import {
+  Mic,
+  MessageSquarePlus,
+  Trash2,
+  Menu,
+  Search,
+  Send,
+  Globe,
+  X,
+  Brain,
+  LayoutDashboard,
+  Smile,
+  ImagePlus,
+  Volume2,
+  VolumeX,
+  Ear,
+  EarOff,
+  Newspaper,
+  Clock,
+  ExternalLink,
+  TrendingUp,
+  TrendingDown,
+  Sun,
+  Cloud,
+  CloudRain,
+  CloudSnow,
+  CloudLightning,
+  CloudFog,
+  CloudSun,
+} from "lucide-react";
 import { useWakeWord } from "@/lib/use-wake-word";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
@@ -21,6 +51,56 @@ import { Button } from "@/components/ui/button";
 import { MemoriesPanel } from "@/components/memories-panel";
 
 type AriaState = "idle" | "listening" | "processing" | "speaking";
+
+type Freshness = "live" | "delayed" | "closed";
+
+interface StockQuote {
+  symbol: string;
+  name: string;
+  exchange: string | null;
+  price: number;
+  prevClose: number;
+  change: number;
+  changePct: number;
+  currency: string;
+  dayLow: number | null;
+  dayHigh: number | null;
+  asOf: string;
+  asOfLabel: string;
+  freshness: Freshness;
+  spark: number[];
+}
+interface StockCard {
+  kind: "stock";
+  quotes: StockQuote[];
+  market: { label: string; symbol: string; changePct: number }[];
+}
+interface NewsCard {
+  kind: "news";
+  answer: string;
+  items: { title: string; source: string; url: string; snippet: string }[];
+}
+interface WeatherCard {
+  kind: "weather";
+  place: string;
+  periods: { name: string; temperature: number; unit: string; shortForecast: string }[];
+}
+type ContextCard = StockCard | NewsCard | WeatherCard;
+
+interface TickerItem {
+  label: string;
+  symbol: string;
+  price: number;
+  changePct: number;
+  currency: string;
+}
+interface CurrentConditions {
+  place: string | null;
+  temperature: number;
+  unit: string;
+  condition: string;
+  code: number;
+}
 
 const URL_RE = /(https?:\/\/[^\s<>()]+)/g;
 
@@ -43,6 +123,207 @@ function renderWithLinks(text: string) {
       </span>
     );
   });
+}
+
+function weatherIcon(code: number, className: string) {
+  if (code === 0) return <Sun className={className} />;
+  if (code === 1) return <CloudSun className={className} />;
+  if (code === 2 || code === 3) return <Cloud className={className} />;
+  if (code === 45 || code === 48) return <CloudFog className={className} />;
+  if (code >= 71 && code <= 77) return <CloudSnow className={className} />;
+  if (code === 85 || code === 86) return <CloudSnow className={className} />;
+  if (code >= 95) return <CloudLightning className={className} />;
+  if (code >= 51 && code <= 82) return <CloudRain className={className} />;
+  return <Cloud className={className} />;
+}
+
+function Sparkline({ points, positive }: { points: number[]; positive: boolean }) {
+  if (!points || points.length < 2) return null;
+  const w = 140;
+  const h = 40;
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const range = max - min || 1;
+  const coords = points.map((p, i) => {
+    const x = (i / (points.length - 1)) * w;
+    const y = h - ((p - min) / range) * (h - 4) - 2;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const color = positive ? "#34d399" : "#fb7185";
+  return (
+    <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="overflow-visible">
+      <polyline
+        points={coords.join(" ")}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+const FRESHNESS_STYLES: Record<Freshness, string> = {
+  live: "text-emerald-400 border-emerald-400/30 bg-emerald-400/10",
+  delayed: "text-amber-400 border-amber-400/30 bg-amber-400/10",
+  closed: "text-slate-400 border-slate-400/20 bg-slate-400/10",
+};
+
+function StockCardView({ card }: { card: StockCard }) {
+  return (
+    <div className="aria-glass aria-rise p-5 flex flex-col gap-4">
+      <div className="flex items-center gap-2 px-1">
+        <TrendingUp className="w-4 h-4 text-primary" />
+        <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Markets</span>
+      </div>
+      {card.quotes.map((q) => {
+        const up = q.change >= 0;
+        const sign = up ? "+" : "";
+        return (
+          <div key={q.symbol} className="flex flex-col gap-2 border-b border-white/5 last:border-0 pb-4 last:pb-0">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-foreground truncate">{q.name}</div>
+                <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  {q.symbol}
+                  {q.exchange ? ` · ${q.exchange}` : ""}
+                </div>
+              </div>
+              <span
+                className={cn(
+                  "shrink-0 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full border",
+                  FRESHNESS_STYLES[q.freshness]
+                )}
+              >
+                {q.freshness}
+              </span>
+            </div>
+            <div className="flex items-end justify-between gap-3">
+              <div className="text-3xl font-light text-foreground tabular-nums">
+                {q.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <span className="text-sm text-muted-foreground ml-1.5">{q.currency}</span>
+              </div>
+              <div className={cn("text-sm font-medium tabular-nums text-right", up ? "text-emerald-400" : "text-rose-400")}>
+                <div className="flex items-center justify-end gap-1">
+                  {up ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                  {sign}
+                  {q.change.toFixed(2)}
+                </div>
+                <div>
+                  {sign}
+                  {q.changePct.toFixed(2)}%
+                </div>
+              </div>
+            </div>
+            <Sparkline points={q.spark} positive={up} />
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+              <span>{q.asOfLabel}</span>
+              {q.dayLow != null && q.dayHigh != null && (
+                <span className="tabular-nums">
+                  Day {q.dayLow.toFixed(2)}–{q.dayHigh.toFixed(2)}
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {card.market.length > 0 && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {card.market.map((m) => {
+            const up = m.changePct >= 0;
+            return (
+              <div
+                key={m.symbol}
+                className="flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border border-white/5 bg-white/[0.02]"
+              >
+                <span className="text-muted-foreground">{m.label}</span>
+                <span className={cn("tabular-nums", up ? "text-emerald-400" : "text-rose-400")}>
+                  {up ? "+" : ""}
+                  {m.changePct.toFixed(2)}%
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-[10px] text-muted-foreground/70 leading-relaxed">
+        Quotes shown with their freshness. Informational only — not financial advice.
+      </p>
+    </div>
+  );
+}
+
+function NewsCardView({ card }: { card: NewsCard }) {
+  return (
+    <div className="aria-glass aria-rise p-5 flex flex-col gap-3">
+      <div className="flex items-center gap-2 px-1">
+        <Newspaper className="w-4 h-4 text-primary" />
+        <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Top Stories</span>
+      </div>
+      <div className="flex flex-col gap-2.5">
+        {card.items.map((item, i) => (
+          <a
+            key={i}
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block p-3.5 rounded-xl border border-white/[0.04] bg-white/[0.02] hover:bg-primary/5 hover:border-primary/20 transition-all group"
+          >
+            <div className="flex items-center gap-2 mb-1.5 text-[11px] uppercase tracking-wider text-muted-foreground">
+              <span className="text-foreground/80 truncate">{item.source}</span>
+              <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-60 transition-opacity" />
+            </div>
+            <h4 className="text-[14px] font-medium text-foreground leading-snug mb-1 group-hover:text-primary transition-colors">
+              {item.title}
+            </h4>
+            {item.snippet && (
+              <p className="text-[13px] text-muted-foreground font-light line-clamp-2 leading-relaxed">{item.snippet}</p>
+            )}
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WeatherCardView({ card }: { card: WeatherCard }) {
+  return (
+    <div className="aria-glass aria-rise p-5 flex flex-col gap-3">
+      <div className="flex items-center gap-2 px-1">
+        <CloudSun className="w-4 h-4 text-primary" />
+        <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground truncate">{card.place}</span>
+      </div>
+      <div className="flex flex-col gap-2">
+        {card.periods.map((p, i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between gap-3 p-3 rounded-xl border border-white/[0.04] bg-white/[0.02]"
+          >
+            <div className="min-w-0">
+              <div className="text-sm text-foreground">{p.name}</div>
+              <div className="text-[12px] text-muted-foreground truncate">{p.shortForecast}</div>
+            </div>
+            <div className="text-xl font-light text-foreground tabular-nums shrink-0">
+              {p.temperature}°{p.unit}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CardPanel({ cards }: { cards: ContextCard[] }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {cards.map((card, i) => {
+        if (card.kind === "stock") return <StockCardView key={i} card={card} />;
+        if (card.kind === "news") return <NewsCardView key={i} card={card} />;
+        return <WeatherCardView key={i} card={card} />;
+      })}
+    </div>
+  );
 }
 
 export default function Home() {
@@ -90,6 +371,14 @@ export default function Home() {
   const searchMutation = useWebSearch();
   const [searchResults, setSearchResults] = useState<{ query: string; answer: string; sources: any[] } | null>(null);
 
+  // Contextual cards (stock / news / weather) surfaced by the current answer.
+  const [cards, setCards] = useState<ContextCard[]>([]);
+
+  // Ambient display state: live clock, market ticker, and corner weather.
+  const [now, setNow] = useState(() => new Date());
+  const [ticker, setTicker] = useState<TickerItem[]>([]);
+  const [corner, setCorner] = useState<CurrentConditions | null>(null);
+
   // Conversations are stored in a single shared store.
   const convsQuery = useListOpenaiConversations({ query: { queryKey: getListOpenaiConversationsQueryKey() } });
   const conversations = convsQuery.data;
@@ -128,6 +417,56 @@ export default function Home() {
   // Load the user's saved avatar design.
   useEffect(() => {
     setAvatarConfig(loadAvatarConfig());
+  }, []);
+
+  // Live clock for the persistent corner.
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Live market ticker for the idle ambient state — refreshed periodically.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/aria/ambient/ticker");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.items)) setTicker(data.items);
+      } catch {
+        /* ambient data is best-effort */
+      }
+    };
+    load();
+    const t = setInterval(load, 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, []);
+
+  // Live local weather for the corner, using the browser's location. Silent
+  // no-op if the user declines permission — we never fake a forecast.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const res = await fetch(`/api/aria/ambient/weather?lat=${latitude}&lon=${longitude}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          setCorner(data);
+        } catch {
+          /* best-effort */
+        }
+      },
+      () => {
+        /* permission denied — corner simply shows time only */
+      },
+      { timeout: 8000, maximumAge: 600000 }
+    );
   }, []);
 
   const handleSaveAvatar = (config: AvatarConfig) => {
@@ -210,6 +549,7 @@ export default function Home() {
       {
         onSuccess: (newConv) => {
           setActiveConversationId(newConv.id);
+          setCards([]);
           queryClient.invalidateQueries({ queryKey: getListOpenaiConversationsQueryKey() });
           if (window.innerWidth < 768) setSidebarOpen(false);
         },
@@ -239,6 +579,7 @@ export default function Home() {
     setAriaState("processing");
     setIsStreamingText(true);
     setStreamedTextResponse("");
+    setCards([]);
 
     // Optimistically add user message
     const optimisticId = Date.now().toString();
@@ -271,6 +612,9 @@ export default function Home() {
           if (!line.startsWith("data: ")) continue;
           try {
             const parsed = JSON.parse(line.slice(6));
+            if (parsed.card) {
+              setCards((prev) => [...prev, parsed.card as ContextCard]);
+            }
             if (parsed.content) {
               assistantText += parsed.content;
               setStreamedTextResponse((prev) => prev + parsed.content);
@@ -435,24 +779,40 @@ export default function Home() {
     }
   }, [transcripts, streamedTextResponse, tempTranscript, searchResults, searchMutation.isPending]);
 
+  const statusLabel =
+    ariaState === "listening"
+      ? "Listening"
+      : ariaState === "processing"
+        ? "Thinking"
+        : ariaState === "speaking"
+          ? "Speaking"
+          : wakeCapturing
+            ? "Listening"
+            : wakeEnabled
+              ? "Say “Hey ARIA”"
+              : "Ready";
+
+  const hasActivity =
+    transcripts.length > 0 || isStreamingText || isEditingImage || !!tempTranscript || ariaState !== "idle";
+  const isIdle = !hasActivity;
+  const timeLabel = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const dateLabel = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+
   return (
-    <div className="flex h-[100dvh] w-full bg-background text-foreground overflow-hidden font-sans">
+    <div className="flex h-[100dvh] w-full bg-[#050c11] text-foreground overflow-hidden font-sans">
       {/* Sidebar */}
       <div
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-64 bg-card border-r border-border transform transition-transform duration-300 ease-in-out flex flex-col",
+          "fixed inset-y-0 left-0 z-50 w-64 bg-[#0a0f14] border-r border-white/10 transform transition-transform duration-300 ease-in-out flex flex-col",
           sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
           "md:relative"
         )}
       >
-        <div className="p-4 border-b border-border flex justify-between items-center">
-          <h2 className="text-lg font-mono font-bold text-primary tracking-widest uppercase">LOGS</h2>
+        <div className="p-4 border-b border-white/10 flex justify-between items-center">
+          <h2 className="text-sm font-medium text-primary tracking-[0.2em] uppercase">Sessions</h2>
           <Button variant="ghost" size="icon" onClick={handleNewConversation} disabled={isCreating}>
             <MessageSquarePlus className="w-5 h-5 text-primary" />
           </Button>
-        </div>
-        <div className="p-2 border-b border-border flex justify-between">
-          <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider mb-2 ml-2">Network</div>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {conversations?.map((conv) => (
@@ -460,10 +820,11 @@ export default function Home() {
               key={conv.id}
               className={cn(
                 "group flex items-center justify-between p-3 rounded-md cursor-pointer transition-colors text-sm",
-                activeConversationId === conv.id ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-muted"
+                activeConversationId === conv.id ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-white/5"
               )}
               onClick={() => {
                 setActiveConversationId(conv.id);
+                setCards([]);
                 if (window.innerWidth < 768) setSidebarOpen(false);
               }}
             >
@@ -483,156 +844,240 @@ export default function Home() {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col relative h-full">
-        {/* Header */}
-        <header className="absolute top-0 inset-x-0 p-4 flex justify-between items-center z-10">
-          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSidebarOpen(!sidebarOpen)}>
-            <Menu className="w-6 h-6" />
-          </Button>
+      <div className="flex-1 flex flex-col relative h-full min-w-0">
+        <div className="aria-ambient-glow" />
 
-          <div className="flex items-center gap-3 ml-auto">
-            <div className="font-mono text-xs uppercase tracking-[0.2em] text-primary/70">
-              {ariaState === "idle" && wakeCapturing && "LISTENING..."}
-              {ariaState === "idle" && !wakeCapturing && wakeEnabled && "SAY \u201CHEY ARIA\u201D"}
-              {ariaState === "idle" && !wakeCapturing && !wakeEnabled && "READY"}
-              {ariaState === "listening" && "LISTENING..."}
-              {ariaState === "processing" && "THINKING..."}
-              {ariaState === "speaking" && "SPEAKING"}
+        {/* Top Bar */}
+        <header className="relative z-20 flex justify-between items-start p-5 md:p-7 shrink-0">
+          <div className="flex items-center gap-3">
+            <Button variant="ghost" size="icon" className="md:hidden -ml-2" onClick={() => setSidebarOpen(!sidebarOpen)}>
+              <Menu className="w-6 h-6" />
+            </Button>
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  "w-2 h-2 rounded-full bg-primary shadow-[0_0_8px_var(--color-primary,#22d3ee)]",
+                  (ariaState !== "idle" || wakeCapturing) && "animate-pulse"
+                )}
+              />
+              <span className="text-xs uppercase tracking-[0.2em] text-primary font-medium">{statusLabel}</span>
             </div>
-            <Link href="/dashboard">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-muted-foreground hover:text-primary hover:bg-primary/10"
-                title="Command Center"
-              >
-                <LayoutDashboard className="w-5 h-5" />
-              </Button>
-            </Link>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setDesignerOpen(true)}
-              className="text-muted-foreground hover:text-primary hover:bg-primary/10"
-              title="Design ARIA"
-            >
-              <Smile className="w-5 h-5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setMemoriesOpen(true)}
-              className="text-muted-foreground hover:text-primary hover:bg-primary/10"
-              title="Memory"
-            >
-              <Brain className="w-5 h-5" />
-            </Button>
           </div>
-        </header>
 
-        {/* Central Avatar Area */}
-        <div className="flex-1 flex items-start justify-center relative pt-20 md:pt-24">
-          <button
-            onClick={() => setDesignerOpen(true)}
-            title="Design ARIA's look"
-            className="group relative rounded-full focus:outline-none"
-          >
-            <AriaAvatar state={ariaState} config={avatarConfig} />
-            <span className="absolute bottom-2 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity text-[10px] font-mono uppercase tracking-widest text-primary/80 bg-card/80 backdrop-blur px-2 py-1 rounded-full border border-primary/20 flex items-center gap-1">
-              <Smile className="w-3 h-3" /> Customize
-            </span>
-          </button>
-        </div>
-
-        {/* Transcript Area */}
-        <div className="h-48 md:h-64 overflow-y-auto p-4 md:p-8 space-y-4 bg-gradient-to-t from-background via-background to-transparent absolute bottom-[140px] inset-x-0 z-0 mask-image:linear-gradient(to_bottom,transparent,black_20%)">
-          {searchResults && (
-            <div className="max-w-2xl mx-auto mb-6 p-4 rounded-lg bg-accent/5 border border-accent/20">
-              <div className="flex items-center gap-2 text-xs font-mono text-accent mb-2 uppercase tracking-widest">
-                <Globe className="w-4 h-4" /> Web Search: {searchResults.query}
-              </div>
-              <div className="text-sm font-light text-foreground/90 mb-3">{searchResults.answer}</div>
-              {searchResults.sources && searchResults.sources.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {searchResults.sources.map((s, i) => (
-                    <a
-                      key={i}
-                      href={s.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[10px] truncate max-w-[200px] px-2 py-1 rounded bg-accent/10 text-accent hover:bg-accent/20 transition-colors"
-                    >
-                      {s.title}
-                    </a>
-                  ))}
+          <div className="flex items-start gap-3">
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="text-xl md:text-2xl font-light text-foreground tabular-nums leading-none">{timeLabel}</div>
+              <div className="text-xs text-muted-foreground font-light">{dateLabel}</div>
+              {corner && (
+                <div className="flex items-center gap-2 mt-1 px-3 py-1.5 rounded-full border border-white/10 bg-[rgba(10,15,20,0.5)] backdrop-blur-md">
+                  {weatherIcon(corner.code, "w-4 h-4 text-primary")}
+                  <span className="text-xs text-foreground">
+                    {corner.place ? `${corner.place} · ` : ""}
+                    {Math.round(corner.temperature)}°{corner.unit} · {corner.condition}
+                  </span>
                 </div>
               )}
             </div>
-          )}
-          {searchMutation.isPending && (
-            <div className="max-w-2xl mx-auto mb-6 flex items-center gap-2 text-xs font-mono text-muted-foreground uppercase tracking-widest">
-              <Search className="w-4 h-4 animate-spin" /> Searching the web...
+            <div className="flex items-center">
+              <Link href="/dashboard">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+                  title="Command Center"
+                >
+                  <LayoutDashboard className="w-5 h-5" />
+                </Button>
+              </Link>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setDesignerOpen(true)}
+                className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+                title="Design ARIA"
+              >
+                <Smile className="w-5 h-5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setMemoriesOpen(true)}
+                className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+                title="Memory"
+              >
+                <Brain className="w-5 h-5" />
+              </Button>
             </div>
-          )}
+          </div>
+        </header>
 
-          {transcripts.map((msg) => (
-            <div
-              key={msg.id}
-              className={cn("max-w-2xl mx-auto flex flex-col", msg.role === "user" ? "items-end" : "items-start")}
-            >
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 font-mono">
-                {msg.role === "user" ? "Operator" : "Aria"}
-              </span>
+        {/* Stage */}
+        <div className="relative z-10 flex-1 flex flex-col lg:flex-row gap-6 px-5 md:px-10 pb-40 overflow-hidden">
+          {/* Left: orb + transcript */}
+          <div className="flex-1 flex flex-col min-w-0">
+            {/* Orb */}
+            <div className={cn("flex justify-center shrink-0 transition-all duration-700", isIdle ? "pt-10 md:pt-16" : "pt-2")}>
               <div
                 className={cn(
-                  "p-3 rounded-lg text-sm md:text-base max-w-[85%]",
-                  msg.role === "user"
-                    ? "bg-muted text-foreground rounded-tr-none"
-                    : "bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light"
+                  "relative transition-transform duration-700 ease-out origin-top",
+                  isIdle ? "scale-100" : "scale-[0.55]"
                 )}
               >
-                {msg.content && (
-                  <div className="whitespace-pre-wrap break-words">{renderWithLinks(msg.content)}</div>
+                <div className="aria-orb-glow" />
+                <div className="aria-orb-ring" />
+                <div className="aria-orb-ring-2" />
+                <button
+                  onClick={() => setDesignerOpen(true)}
+                  title="Design ARIA's look"
+                  className="group relative rounded-full focus:outline-none"
+                >
+                  <AriaAvatar state={ariaState} config={avatarConfig} />
+                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity text-[10px] uppercase tracking-widest text-primary/80 bg-[#0a0f14]/80 backdrop-blur px-2 py-1 rounded-full border border-primary/20 flex items-center gap-1 whitespace-nowrap">
+                    <Smile className="w-3 h-3" /> Customize
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {isIdle ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 aria-rise">
+                <h1 className="text-2xl md:text-3xl font-light text-foreground/90">How can I help?</h1>
+                <p className="text-sm text-muted-foreground max-w-md font-light">
+                  Ask about markets, the news, the weather, or anything on your mind — by voice or text.
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto pt-4 space-y-4 min-h-0">
+                {searchResults && (
+                  <div className="max-w-2xl mx-auto mb-2 p-4 rounded-lg bg-primary/5 border border-primary/20">
+                    <div className="flex items-center gap-2 text-xs text-primary mb-2 uppercase tracking-widest">
+                      <Globe className="w-4 h-4" /> Web Search: {searchResults.query}
+                    </div>
+                    <div className="text-sm font-light text-foreground/90 mb-3">{searchResults.answer}</div>
+                    {searchResults.sources && searchResults.sources.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {searchResults.sources.map((s, i) => (
+                          <a
+                            key={i}
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] truncate max-w-[200px] px-2 py-1 rounded bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+                          >
+                            {s.title}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
-                {msg.imageUrl && (
-                  <img
-                    src={msg.imageUrl}
-                    alt="Shared with ARIA"
-                    className="mt-2 rounded-md max-w-full max-h-72 object-contain"
-                  />
+                {searchMutation.isPending && (
+                  <div className="max-w-2xl mx-auto mb-2 flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-widest">
+                    <Search className="w-4 h-4 animate-spin" /> Searching the web...
+                  </div>
                 )}
-              </div>
-            </div>
-          ))}
 
-          {isStreamingText && streamedTextResponse && (
-            <div className="max-w-2xl mx-auto flex flex-col items-start">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 font-mono">Aria</span>
-              <div className="p-3 rounded-lg text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light animate-pulse">
-                {streamedTextResponse}
-              </div>
-            </div>
-          )}
+                {transcripts.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={cn("max-w-2xl mx-auto flex flex-col", msg.role === "user" ? "items-end" : "items-start")}
+                  >
+                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">
+                      {msg.role === "user" ? "You" : "Aria"}
+                    </span>
+                    <div
+                      className={cn(
+                        "p-3 rounded-2xl text-sm md:text-base max-w-[85%] font-light",
+                        msg.role === "user"
+                          ? "bg-white/5 text-foreground rounded-tr-none"
+                          : "bg-primary/10 text-primary border border-primary/20 rounded-tl-none"
+                      )}
+                    >
+                      {msg.content && (
+                        <div className="whitespace-pre-wrap break-words">{renderWithLinks(msg.content)}</div>
+                      )}
+                      {msg.imageUrl && (
+                        <img
+                          src={msg.imageUrl}
+                          alt="Shared with ARIA"
+                          className="mt-2 rounded-md max-w-full max-h-72 object-contain"
+                        />
+                      )}
+                    </div>
+                  </div>
+                ))}
 
-          {isEditingImage && (
-            <div className="max-w-2xl mx-auto flex flex-col items-start">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 font-mono">Aria</span>
-              <div className="p-3 rounded-lg text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light animate-pulse">
-                Editing your image…
-              </div>
-            </div>
-          )}
+                {isStreamingText && streamedTextResponse && (
+                  <div className="max-w-2xl mx-auto flex flex-col items-start">
+                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">Aria</span>
+                    <div className="p-3 rounded-2xl text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light">
+                      {streamedTextResponse}
+                    </div>
+                  </div>
+                )}
 
-          {tempTranscript && (
-            <div className="max-w-2xl mx-auto flex flex-col items-start">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1 font-mono">Aria</span>
-              <div className="p-3 rounded-lg text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light animate-pulse">
-                {tempTranscript}
+                {isEditingImage && (
+                  <div className="max-w-2xl mx-auto flex flex-col items-start">
+                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">Aria</span>
+                    <div className="p-3 rounded-2xl text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light animate-pulse">
+                      Editing your image…
+                    </div>
+                  </div>
+                )}
+
+                {tempTranscript && (
+                  <div className="max-w-2xl mx-auto flex flex-col items-start">
+                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">Aria</span>
+                    <div className="p-3 rounded-2xl text-sm md:text-base max-w-[85%] bg-primary/10 text-primary border border-primary/20 rounded-tl-none font-light animate-pulse">
+                      {tempTranscript}
+                    </div>
+                  </div>
+                )}
+
+                {/* Cards inline on small screens */}
+                {cards.length > 0 && (
+                  <div className="lg:hidden max-w-2xl mx-auto pt-2">
+                    <CardPanel cards={cards} />
+                  </div>
+                )}
+
+                <div ref={transcriptEndRef} className="h-4" />
               </div>
-            </div>
+            )}
+          </div>
+
+          {/* Right: contextual card panel (desktop) */}
+          {cards.length > 0 && (
+            <aside className="hidden lg:block w-[400px] shrink-0 overflow-y-auto pt-4">
+              <CardPanel cards={cards} />
+            </aside>
           )}
-          <div ref={transcriptEndRef} className="h-4" />
         </div>
+
+        {/* Idle ambient ticker */}
+        {isIdle && ticker.length > 0 && (
+          <div className="absolute bottom-28 inset-x-0 z-10">
+            <div className="aria-ticker-wrap py-2">
+              <div className="aria-ticker-track">
+                {[...ticker, ...ticker].map((t, i) => {
+                  const up = t.changePct >= 0;
+                  return (
+                    <span key={i} className="inline-flex items-center gap-2 px-6 text-sm">
+                      <span className="text-muted-foreground">{t.label}</span>
+                      <span className="text-foreground tabular-nums">
+                        {t.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                      </span>
+                      <span className={cn("tabular-nums", up ? "text-emerald-400" : "text-rose-400")}>
+                        {up ? "+" : ""}
+                        {t.changePct.toFixed(2)}%
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Bottom Controls Area (Text Input + Mic) */}
         <div className="absolute bottom-6 inset-x-0 flex justify-center items-center z-20 px-4 md:px-8 gap-4 max-w-4xl mx-auto w-full">
@@ -644,7 +1089,7 @@ export default function Home() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search the web..."
-                className="w-full bg-card border border-border rounded-full py-3 pl-4 pr-12 text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors shadow-lg"
+                className="w-full bg-[#0a0f14] border border-white/10 rounded-full py-3 pl-4 pr-12 text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors shadow-lg"
               />
               <button
                 type="button"
@@ -657,7 +1102,7 @@ export default function Home() {
           ) : (
             <div className="flex-1 flex relative group">
               {attachedImage && (
-                <div className="absolute -top-24 left-2 flex items-center gap-2 bg-card border border-primary/30 rounded-lg p-1.5 shadow-lg">
+                <div className="absolute -top-24 left-2 flex items-center gap-2 bg-[#0a0f14] border border-primary/30 rounded-lg p-1.5 shadow-lg">
                   <img src={attachedImage.dataUrl} alt="To edit" className="w-16 h-16 object-cover rounded" />
                   <button
                     type="button"
@@ -685,7 +1130,7 @@ export default function Home() {
                 }}
                 disabled={!activeConversationId || ariaState !== "idle"}
                 placeholder={attachedImage ? "Describe how to edit the image..." : "Message ARIA..."}
-                className="w-full bg-card/80 backdrop-blur border border-border rounded-full py-4 pl-6 pr-40 text-sm text-foreground focus:outline-none focus:border-primary/50 focus:bg-card transition-all shadow-lg disabled:opacity-50"
+                className="w-full bg-[#0a0f14]/80 backdrop-blur border border-white/10 rounded-full py-4 pl-6 pr-40 text-sm text-foreground focus:outline-none focus:border-primary/50 focus:bg-[#0a0f14] transition-all shadow-lg disabled:opacity-50"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
                 {wake.supported && (
@@ -764,8 +1209,8 @@ export default function Home() {
               className={cn(
                 "w-16 h-16 md:w-20 md:h-20 rounded-full flex items-center justify-center transition-all duration-300 outline-none select-none touch-none",
                 isPressing
-                  ? "bg-primary text-background scale-95 shadow-[0_0_30px_rgba(0,255,255,0.6)]"
-                  : "bg-card text-primary border-2 border-primary/50 hover:border-primary hover:bg-primary/10 shadow-lg",
+                  ? "bg-primary text-[#050c11] scale-95 shadow-[0_0_30px_rgba(34,211,238,0.6)]"
+                  : "bg-[#0a0f14] text-primary border-2 border-primary/50 hover:border-primary hover:bg-primary/10 shadow-lg",
                 (!activeConversationId || (ariaState !== "idle" && ariaState !== "listening") || isSpeakingText) &&
                   "opacity-50 cursor-not-allowed grayscale"
               )}

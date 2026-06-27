@@ -8,9 +8,9 @@ import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { ai } from "@workspace/integrations-gemini-ai";
 import { requireAuth } from "../../middlewares/requireAuth";
 import { getMemories, buildSystemPrompt, extractMemories, ARIA_BASE_SYSTEM } from "../../lib/memory";
-import { getWeatherContext } from "../../lib/weather";
+import { getWeatherContext, getCurrentConditions } from "../../lib/weather";
 import { getWebContext } from "../../lib/web-search";
-import { getStockContext } from "../../lib/stocks";
+import { getStockContext, getTickerQuotes } from "../../lib/stocks";
 
 const router = Router();
 
@@ -100,18 +100,24 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     // Pull live real-world context (weather, web/news, stocks) in parallel.
     // Each helper is keyword-gated and returns null fast when not relevant,
     // so this adds latency only for messages that actually need fresh data.
-    const [weatherBlock, webBlock, stockBlock] = await Promise.all([
+    const [weatherCtx, webCtx, stockCtx] = await Promise.all([
       getWeatherContext(userContent, memories),
       getWebContext(userContent),
       getStockContext(userContent),
     ]);
-    for (const block of [weatherBlock, webBlock, stockBlock]) {
+    for (const block of [weatherCtx.prose, webCtx.prose, stockCtx.prose]) {
       if (block) systemPrompt = `${systemPrompt}\n\n${block}`;
     }
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
+
+    // Emit structured contextual cards (stock / news / weather) up front so the
+    // UI can render them while ARIA composes her spoken answer.
+    for (const card of [stockCtx.card, webCtx.card, weatherCtx.card]) {
+      if (card) res.write(`data: ${JSON.stringify({ card })}\n\n`);
+    }
 
     // Consult all three minds in parallel.
     const [a, b, c] = await Promise.all([
@@ -155,7 +161,7 @@ ${advisorBlock}`;
     // Deterministic safety net: whenever we surfaced live stock quotes, the
     // reply must carry a "not financial advice" disclaimer. The prompt asks for
     // it, but a model can drop it — so if it's missing, append one ourselves.
-    if (stockBlock?.startsWith("LIVE STOCK QUOTES")) {
+    if (stockCtx.prose?.startsWith("LIVE STOCK QUOTES")) {
       const hasDisclaimer = /(not|isn'?t|never)\s+(financial|investment)\s+advice/i.test(fullResponse);
       if (!hasDisclaimer) {
         const note = "\n\nJust so we're clear — that's my own take, not financial advice.";
@@ -258,6 +264,34 @@ router.post("/conversations/:id/speak", requireAuth, async (req, res) => {
       res.write(`data: ${JSON.stringify({ type: "error", error: "Failed to synthesize speech" })}\n\n`);
       res.end();
     }
+  }
+});
+
+// Always-on ambient data for the display, independent of any conversation.
+// Idle market ticker — live index / crypto / commodity quotes.
+router.get("/ambient/ticker", requireAuth, async (_req, res) => {
+  try {
+    const items = await getTickerQuotes();
+    res.json({ items });
+  } catch {
+    res.status(502).json({ error: "Failed to load market data" });
+  }
+});
+
+// Persistent-corner current conditions for the user's location (lat/lon from
+// the browser). Open-Meteo is global and keyless, so this works worldwide.
+router.get("/ambient/weather", requireAuth, async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lon = Number(req.query.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    return res.status(400).json({ error: "Invalid coordinates" });
+  }
+  try {
+    const conditions = await getCurrentConditions(lat, lon);
+    if (!conditions) return res.status(502).json({ error: "Failed to load weather" });
+    res.json(conditions);
+  } catch {
+    res.status(502).json({ error: "Failed to load weather" });
   }
 });
 
