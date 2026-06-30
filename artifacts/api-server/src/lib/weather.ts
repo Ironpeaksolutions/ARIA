@@ -145,7 +145,7 @@ async function classifyWeather(userContent: string, memories: string[]): Promise
   try {
     const result = await openai.chat.completions.create(
       {
-        model: "gpt-4.1-mini",
+        model: "gpt-5-mini",
         max_completion_tokens: 60,
         response_format: { type: "json_object" },
         messages: [

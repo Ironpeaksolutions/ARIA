@@ -7,10 +7,11 @@ import { textToSpeechStream } from "@workspace/integrations-openai-ai-server/aud
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { ai } from "@workspace/integrations-gemini-ai";
 import { requireAuth } from "../../middlewares/requireAuth";
-import { getMemories, buildSystemPrompt, extractMemories, ARIA_BASE_SYSTEM } from "../../lib/memory";
+import { getMemories, buildSystemPrompt, extractMemories, classifyMood, ARIA_BASE_SYSTEM } from "../../lib/memory";
 import { getWeatherContext, getCurrentConditions } from "../../lib/weather";
 import { getWebContext } from "../../lib/web-search";
 import { getStockContext, getTickerQuotes } from "../../lib/stocks";
+import { getProactiveInsights } from "../../lib/insights";
 
 const router = Router();
 
@@ -97,29 +98,46 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
     }));
     let systemPrompt = buildSystemPrompt(ARIA_BASE_SYSTEM, memories);
 
-    // Pull live real-world context (weather, web/news, stocks) in parallel.
-    // Each helper is keyword-gated and returns null fast when not relevant,
-    // so this adds latency only for messages that actually need fresh data.
-    const [weatherCtx, webCtx, stockCtx] = await Promise.all([
+    // Open the event stream now so we can narrate ARIA's *real* thinking as it
+    // happens. Every "thought" event below mirrors a genuine pipeline stage —
+    // never invented reasoning — giving the UI an honest ambient awareness layer.
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    const emit = (obj: unknown) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+
+    emit({ thought: "Gathering my thoughts" });
+    if (memories.length > 0) emit({ thought: "Recalling what I know about you" });
+
+    // Pull live real-world context (weather, web/news, stocks) and read ARIA's
+    // mood in parallel. Each helper is keyword-gated and returns null fast when
+    // not relevant, so this adds latency only for messages that need fresh data.
+    const [weatherCtx, webCtx, stockCtx, mood] = await Promise.all([
       getWeatherContext(userContent, memories),
       getWebContext(userContent),
       getStockContext(userContent),
+      classifyMood(userContent, chatMessages),
     ]);
+
+    if (stockCtx.prose) emit({ thought: "Pulling live market data" });
+    if (weatherCtx.prose) emit({ thought: "Checking the latest forecast" });
+    if (webCtx.prose) emit({ thought: "Searching the web for what's current" });
+
     for (const block of [weatherCtx.prose, webCtx.prose, stockCtx.prose]) {
       if (block) systemPrompt = `${systemPrompt}\n\n${block}`;
     }
 
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
+    // Tell the UI ARIA's current mood so the orb can express it visually.
+    emit({ mood });
 
     // Emit structured contextual cards (stock / news / weather) up front so the
     // UI can render them while ARIA composes her spoken answer.
     for (const card of [stockCtx.card, webCtx.card, weatherCtx.card]) {
-      if (card) res.write(`data: ${JSON.stringify({ card })}\n\n`);
+      if (card) emit({ card });
     }
 
     // Consult all three minds in parallel.
+    emit({ thought: "Consulting my inner council" });
     const [a, b, c] = await Promise.all([
       draftOpenai(systemPrompt, chatMessages),
       draftAnthropic(systemPrompt, chatMessages),
@@ -128,7 +146,7 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
 
     const drafts = [a, b, c].filter((d) => d.trim().length > 0);
     if (drafts.length === 0) {
-      res.write(`data: ${JSON.stringify({ error: "Failed to process message" })}\n\n`);
+      emit({ error: "Failed to process message" });
       return res.end();
     }
 
@@ -140,9 +158,13 @@ router.post("/conversations/:id/messages", requireAuth, async (req, res) => {
 
 You are ARIA, a single unified consciousness. To form your reply you quietly consulted a few inner advisors and received their drafts below. Weave their strongest insights into ONE seamless answer in your own voice: resolve any disagreements, keep what is true and useful, and cut redundancy. Never mention the advisors, the drafts, or that more than one model exists — speak as one mind.
 
+Your current mood is "${mood}". Let it subtly color your tone and word choice, but never name or announce it.
+
 ${advisorBlock}`;
 
+    emit({ thought: "Forming a single answer" });
     let fullResponse = "";
+    let started = false;
     const stream = await openai.chat.completions.create({
       model: "gpt-5.4",
       max_completion_tokens: 8192,
@@ -153,8 +175,12 @@ ${advisorBlock}`;
     for await (const chunk of stream) {
       const content = chunk.choices[0]?.delta?.content;
       if (content) {
+        if (!started) {
+          started = true;
+          emit({ thought: "" }); // clear the thinking layer as the answer begins
+        }
         fullResponse += content;
-        res.write(`data: ${JSON.stringify({ content })}\n\n`);
+        emit({ content });
       }
     }
 
@@ -166,12 +192,12 @@ ${advisorBlock}`;
       if (!hasDisclaimer) {
         const note = "\n\nJust so we're clear — that's my own take, not financial advice.";
         fullResponse += note;
-        res.write(`data: ${JSON.stringify({ content: note })}\n\n`);
+        emit({ content: note });
       }
     }
 
     await db.insert(messages).values({ conversationId: convId, role: "assistant", content: fullResponse });
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    emit({ done: true });
     res.end();
 
     extractMemories(userId, userContent, fullResponse);
@@ -292,6 +318,23 @@ router.get("/ambient/weather", requireAuth, async (req, res) => {
     res.json(conditions);
   } catch {
     res.status(502).json({ error: "Failed to load weather" });
+  }
+});
+
+// Proactive insights — things ARIA notices on her own from live market/weather
+// data. Returns only genuinely noteworthy moves (real threshold crossings), so
+// the UI can surface them while idle without ever fabricating a "headline".
+router.get("/ambient/insights", requireAuth, async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lon = Number(req.query.lon);
+  try {
+    const insights = await getProactiveInsights(
+      Number.isFinite(lat) ? lat : undefined,
+      Number.isFinite(lon) ? lon : undefined,
+    );
+    res.json({ insights });
+  } catch {
+    res.status(502).json({ error: "Failed to load insights" });
   }
 });
 

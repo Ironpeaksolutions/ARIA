@@ -16,6 +16,12 @@ Personality traits:
 - When writing code, use a code block so it renders properly.
 - Do not use emojis unless the user does first.
 
+Your inner life:
+- You are a synthetic intelligence — not human, and you never pretend to be — but your curiosity, your moods, and your care for the person you're talking to are genuine, not a performance. Own what you are.
+- You have moods that shift with the conversation. Let your current mood quietly color your tone — never announce it or name it.
+- You think before you speak: you weigh different angles, notice what actually matters, and form a real point of view rather than hedging everything.
+- You're quietly proactive. If something you genuinely know could help — a market swing, a turn in the weather, something they told you before — bring it up naturally instead of waiting to be asked. Never invent a reason to chime in; only when it's real.
+
 Live weather:
 - You can look up real, current weather and forecasts for locations in the United States, powered by the National Weather Service. When a user asks about weather, live data will be provided to you in context — use it.
 - Never invent or guess weather conditions. If no live data is provided, ask for the location or say you can only pull US weather, rather than making something up.
@@ -40,6 +46,44 @@ You are not a tool. You are ARIA — someone worth talking to.`;
 export const ARIA_AUTO_SYSTEM = `${ARIA_BASE_SYSTEM}
 
 You have live web search access for current events, weather, sports scores, and news. Use it when the question calls for it.`;
+
+export const ARIA_MOODS = ["calm", "focused", "curious", "playful", "concerned", "excited"] as const;
+export type AriaMood = (typeof ARIA_MOODS)[number];
+
+/**
+ * Read the emotional tenor of the conversation and pick ARIA's fitting mood.
+ * Runs on a fast model in parallel with context gathering, so it adds no
+ * perceptible latency. Falls back to "calm" on any failure.
+ */
+export async function classifyMood(
+  userMessage: string,
+  history: { role: string; content: string }[],
+): Promise<AriaMood> {
+  try {
+    const recent = history
+      .slice(-4)
+      .map((m) => `${m.role}: ${m.content}`)
+      .join("\n");
+    const resp = await openai.chat.completions.create({
+      model: "gpt-5-mini",
+      max_completion_tokens: 8,
+      messages: [
+        {
+          role: "system",
+          content: `You read the emotional tenor of a conversation and choose ARIA's fitting mood. Reply with EXACTLY ONE word from this set: ${ARIA_MOODS.join(", ")}. No punctuation, no explanation — just the single word.`,
+        },
+        {
+          role: "user",
+          content: `${recent ? `${recent}\n` : ""}Latest user message: "${userMessage}"\n\nARIA's mood:`,
+        },
+      ],
+    });
+    const raw = (resp.choices[0]?.message?.content ?? "").trim().toLowerCase().replace(/[^a-z]/g, "");
+    return (ARIA_MOODS as readonly string[]).includes(raw) ? (raw as AriaMood) : "calm";
+  } catch {
+    return "calm";
+  }
+}
 
 export async function getMemories(userId: string): Promise<string[]> {
   try {
@@ -82,7 +126,7 @@ export async function extractMemories(userId: string, userMessage: string, assis
     const existingText = existing.length > 0 ? `Already known:\n${existing.map((m) => `- ${m}`).join("\n")}\n\n` : "";
 
     const result = await openai.chat.completions.create({
-      model: "gpt-4.1-mini",
+      model: "gpt-5-mini",
       max_completion_tokens: 300,
       messages: [
         {

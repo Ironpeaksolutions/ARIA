@@ -102,6 +102,28 @@ interface CurrentConditions {
   code: number;
 }
 
+type AriaMood = "calm" | "focused" | "curious" | "playful" | "concerned" | "excited";
+
+// Each mood maps to an accent the orb expresses (glow + rings). "calm" is the
+// default cyan; the others tint ARIA's presence to match her inner state.
+const MOOD_ACCENT: Record<AriaMood, string> = {
+  calm: "34, 211, 238", // cyan
+  focused: "59, 130, 246", // blue
+  curious: "167, 139, 250", // violet
+  playful: "244, 114, 182", // pink
+  concerned: "245, 158, 11", // amber
+  excited: "52, 211, 153", // emerald
+};
+
+interface ProactiveInsight {
+  id: string;
+  kind: "market" | "weather";
+  severity: "notable" | "alert";
+  title: string;
+  detail: string;
+  prompt: string;
+}
+
 const URL_RE = /(https?:\/\/[^\s<>()]+)/g;
 
 function renderWithLinks(text: string) {
@@ -379,6 +401,15 @@ export default function Home() {
   const [ticker, setTicker] = useState<TickerItem[]>([]);
   const [corner, setCorner] = useState<CurrentConditions | null>(null);
 
+  // Synthetic-intelligence state: ARIA's current mood, her live "thinking"
+  // traces while composing a reply, and proactive insights she surfaces on her
+  // own from live data when idle.
+  const [mood, setMood] = useState<AriaMood>("calm");
+  const [thoughts, setThoughts] = useState<string[]>([]);
+  const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [insight, setInsight] = useState<ProactiveInsight | null>(null);
+  const dismissedInsights = useRef<Set<string>>(new Set());
+
   // Conversations are stored in a single shared store.
   const convsQuery = useListOpenaiConversations({ query: { queryKey: getListOpenaiConversationsQueryKey() } });
   const conversations = convsQuery.data;
@@ -454,6 +485,7 @@ export default function Home() {
       async (pos) => {
         try {
           const { latitude, longitude } = pos.coords;
+          setCoords({ lat: latitude, lon: longitude });
           const res = await fetch(`/api/aria/ambient/weather?lat=${latitude}&lon=${longitude}`);
           if (!res.ok) return;
           const data = await res.json();
@@ -468,6 +500,47 @@ export default function Home() {
       { timeout: 8000, maximumAge: 600000 }
     );
   }, []);
+
+  // Proactive insights: while ARIA is idle, periodically ask the backend whether
+  // anything in the live market/weather data is genuinely noteworthy, and if so
+  // surface the most important one she hasn't already shown. Honest data only —
+  // the backend returns nothing when nothing is actually moving.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      if (ariaState !== "idle") return;
+      try {
+        const q = coords ? `?lat=${coords.lat}&lon=${coords.lon}` : "";
+        const res = await fetch(`/api/aria/ambient/insights${q}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled || !Array.isArray(data.insights)) return;
+        const next = (data.insights as ProactiveInsight[]).find((i) => !dismissedInsights.current.has(i.id)) ?? null;
+        // Replace the shown insight, or clear it entirely when nothing is
+        // noteworthy anymore — so a stale alert never lingers after conditions normalize.
+        setInsight((cur) => (cur && next && cur.id === next.id ? cur : next));
+      } catch {
+        /* best-effort */
+      }
+    };
+    load();
+    const t = setInterval(load, 180000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [coords, ariaState]);
+
+  const askAboutInsight = (i: ProactiveInsight) => {
+    dismissedInsights.current.add(i.id);
+    setInsight(null);
+    void sendTextMessage(i.prompt);
+  };
+
+  const dismissInsight = (i: ProactiveInsight) => {
+    dismissedInsights.current.add(i.id);
+    setInsight(null);
+  };
 
   const handleSaveAvatar = (config: AvatarConfig) => {
     setAvatarConfig(config);
@@ -580,6 +653,8 @@ export default function Home() {
     setIsStreamingText(true);
     setStreamedTextResponse("");
     setCards([]);
+    setThoughts([]);
+    setInsight(null);
 
     // Optimistically add user message
     const optimisticId = Date.now().toString();
@@ -597,8 +672,6 @@ export default function Home() {
         throw new Error(`Request failed (${res.status})`);
       }
 
-      setAriaState("speaking");
-
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -612,10 +685,18 @@ export default function Home() {
           if (!line.startsWith("data: ")) continue;
           try {
             const parsed = JSON.parse(line.slice(6));
+            if (typeof parsed.mood === "string") {
+              setMood(parsed.mood as AriaMood);
+            }
+            if (typeof parsed.thought === "string") {
+              // An empty thought signals the answer is beginning — clear the layer.
+              setThoughts((prev) => (parsed.thought ? [...prev, parsed.thought] : []));
+            }
             if (parsed.card) {
               setCards((prev) => [...prev, parsed.card as ContextCard]);
             }
             if (parsed.content) {
+              if (assistantText === "") setAriaState("speaking");
               assistantText += parsed.content;
               setStreamedTextResponse((prev) => prev + parsed.content);
             }
@@ -922,6 +1003,7 @@ export default function Home() {
                   "relative transition-transform duration-700 ease-out origin-top",
                   isIdle ? "scale-100" : "scale-[0.55]"
                 )}
+                style={{ ["--aria-accent" as string]: MOOD_ACCENT[mood] }}
               >
                 <div className="aria-orb-glow" />
                 <div className="aria-orb-ring" />
@@ -939,12 +1021,69 @@ export default function Home() {
               </div>
             </div>
 
+            {/* Ambient awareness: ARIA's live thinking traces while she composes. */}
+            {ariaState === "processing" && thoughts.length > 0 && (
+              <div className="flex flex-col items-center gap-1.5 mt-4 shrink-0" aria-live="polite">
+                {thoughts.slice(-4).map((t, i, arr) => (
+                  <div
+                    key={`${t}-${i}`}
+                    className="aria-thought flex items-center gap-2 text-xs tracking-wide text-primary/70"
+                    style={{ opacity: 0.35 + (i / Math.max(arr.length - 1, 1)) * 0.65 }}
+                  >
+                    <span className="aria-thought-dot" />
+                    {t}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {isIdle ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 aria-rise">
                 <h1 className="text-2xl md:text-3xl font-light text-foreground/90">How can I help?</h1>
                 <p className="text-sm text-muted-foreground max-w-md font-light">
                   Ask about markets, the news, the weather, or anything on your mind — by voice or text.
                 </p>
+
+                {insight && (
+                  <div className="aria-insight mt-4 w-full max-w-md text-left rounded-xl border border-primary/25 bg-primary/[0.06] backdrop-blur px-4 py-3">
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={cn(
+                          "mt-0.5 shrink-0 rounded-full p-1.5",
+                          insight.severity === "alert" ? "bg-amber-400/15 text-amber-300" : "bg-primary/15 text-primary"
+                        )}
+                      >
+                        {insight.kind === "market" ? (
+                          <TrendingUp className="w-4 h-4" />
+                        ) : (
+                          <Cloud className="w-4 h-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-primary/70">
+                          <Brain className="w-3 h-3" /> ARIA noticed
+                        </div>
+                        <div className="text-sm font-medium text-foreground/90 mt-0.5">{insight.title}</div>
+                        <div className="text-xs text-muted-foreground mt-0.5">{insight.detail}</div>
+                        <div className="flex items-center gap-2 mt-2">
+                          <button
+                            onClick={() => askAboutInsight(insight)}
+                            disabled={!activeConversationId || ariaState !== "idle"}
+                            className="text-xs px-3 py-1 rounded-full bg-primary/15 text-primary hover:bg-primary/25 transition-colors disabled:opacity-40"
+                          >
+                            Tell me more
+                          </button>
+                          <button
+                            onClick={() => dismissInsight(insight)}
+                            className="text-xs px-2 py-1 rounded-full text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex-1 overflow-y-auto pt-4 space-y-4 min-h-0">

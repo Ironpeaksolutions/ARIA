@@ -225,7 +225,7 @@ async function classifyStocks(userContent: string): Promise<StockIntent> {
   try {
     const result = await openai.chat.completions.create(
       {
-        model: "gpt-4.1-mini",
+        model: "gpt-5-mini",
         max_completion_tokens: 120,
         response_format: { type: "json_object" },
         messages: [

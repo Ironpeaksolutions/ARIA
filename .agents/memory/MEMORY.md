@@ -1,1 +1,2 @@
 - [ARIA live-data enrichment](aria-live-data.md) — keyword-gated weather/web/stocks helpers injected into prompt; Yahoo Finance works (needs UA), Stooq doesn't; external data must be marked untrusted + disclaimers enforced in code.
+- [ARIA synthetic intelligence](aria-synthetic-intelligence.md) — aria SSE event protocol (thought/mood/card/content/done), live mood→orb accent, honest proactive insights, mood-classifier.
